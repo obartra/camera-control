@@ -56,6 +56,7 @@ export class ArchivePlayer {
     this.window = this.ahead = null;
     this.prefetching = false;
     this.preparing = false;
+    this.waiting = false;
     this.bufferSince = null;
     this.slowNotified = false;
     this.playing = false;

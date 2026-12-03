@@ -53,6 +53,8 @@ function clearPlayer() {
   $("download").removeAttribute("href");
   $("download").setAttribute("aria-disabled", "true");
   $("clip-clock").textContent = "—";
+  $("playback-state").textContent = "Paused";
+  setIcon($("play"), "Play", "Play all cameras");
 }
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -210,6 +212,8 @@ async function loadDay() {
       setView(selection);
       await choose(first, selection, false);
     } else {
+      player.time = selection;
+      $("playback-state").textContent = "No recordings";
       notice("No recordings are available for this date.");
     }
   } catch {
@@ -443,9 +447,16 @@ function renderClips() {
   }
 }
 $("speed").onchange = (e) => player.setSpeed(Number(e.target.value));
-$("back").onclick = () => selectTime(Math.max(data.start, selection - 10));
+$("back").onclick = () => {
+  if (data) selectTime(Math.max(data.start, selection - 10));
+};
 $("forward").onclick = () => selectTime(selection + 10);
 $("play").onclick = () => {
+  if (!data) return;
+  if (!data.clips.length && !(syncEnabled && syncData?.clips.length)) {
+    notice("No recordings are available for this date.");
+    return;
+  }
   notice("");
   player.setPlaying(!player.playing);
 };
