@@ -1,0 +1,29 @@
+[Unit]
+Description=Read-only camera archive indexer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=camera-control
+Group=camera-control
+WorkingDirectory=/opt/camera-control
+EnvironmentFile=/etc/camera-control/app.env
+# Outbound notification publishing is intentionally opt-in with --notify.
+ExecStart=/opt/camera-control/.venv/bin/camera-control worker
+Restart=on-failure
+RestartSec=15
+StateDirectory=camera-control
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/camera-control
+MemoryHigh=128M
+MemoryMax=192M
+CPUQuota=30%
+Nice=10
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

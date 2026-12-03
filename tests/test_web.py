@@ -1,0 +1,176 @@
+import pytest
+from camera_control.auth import set_password
+from camera_control.indexer import run_index
+from camera_control.storage import StoreUnavailable
+from camera_control.web import create_app, byte_range
+
+ORIGIN = "http://127.0.0.1:8091"
+
+
+@pytest.fixture
+def web(settings, archive):
+    store, add = archive
+    obj = add()
+    run_index(settings, store, 1796324400)
+    set_password(settings, "viewer", "correct-demo-password")
+    app = create_app(settings, store)
+    app.testing = True
+    return app.test_client(), store, obj
+
+
+def call(client, path, method="GET", **kwargs):
+    return client.open(path, method=method, base_url=ORIGIN, **kwargs)
+
+
+def login(client):
+    return call(
+        client,
+        "/api/auth/login",
+        "POST",
+        json={"username": "viewer", "password": "correct-demo-password"},
+        headers={"Origin": ORIGIN},
+    )
+
+
+def test_auth_csrf_range_and_original_download(web):
+    client, store, obj = web
+    assert (
+        call(client, "/api/status").status_code == 401
+        and call(client, "/api/recordings/1/stream").status_code == 401
+    )
+    assert call(client, "/api/auth/login", "POST", json={}).status_code == 403
+    response = login(client)
+    assert response.status_code == 200
+    assert (
+        "HttpOnly" in response.headers["Set-Cookie"]
+        and "SameSite=Strict" in response.headers["Set-Cookie"]
+    )
+    assert call(client, "/api/status").status_code == 200
+    r = call(client, "/api/recordings/1/stream", headers={"Range": "bytes=10-19"})
+    assert (
+        r.status_code == 206 and r.headers["Content-Range"] == f"bytes 10-19/{obj.size}"
+    )
+    assert r.data == store.path(obj.key).read_bytes()[10:20]
+    head = call(
+        client, "/api/recordings/1/stream", "HEAD", headers={"Range": "bytes=-10"}
+    )
+    assert head.status_code == 206 and head.data == b""
+    original = call(client, "/api/recordings/1/download")
+    assert (
+        original.data == store.path(obj.key).read_bytes()
+        and "attachment" in original.headers["Content-Disposition"]
+    )
+    assert (
+        call(
+            client, "/api/recordings/1/stream", headers={"Range": "bytes=1-2,5-6"}
+        ).status_code
+        == 416
+    )
+    assert (
+        call(client, "/api/auth/logout", "POST", headers={"Origin": ORIGIN}).status_code
+        == 200
+    )
+    assert call(client, "/api/recordings/1/stream").status_code == 401
+
+
+def test_expired_object_and_storage_failure(web):
+    client, store, obj = web
+    login(client)
+    original = store.head
+
+    def fail(key):
+        raise StoreUnavailable()
+
+    store.head = fail
+    r = call(client, "/api/recordings/1/stream")
+    assert r.status_code == 503 and r.headers["Retry-After"] == "10"
+    store.head = original
+    store.path(obj.key).unlink()
+    assert call(client, "/api/recordings/1/stream").status_code == 410
+
+
+def test_password_change_revokes_session_and_restart_preserves_it(settings, web):
+    client, store, obj = web
+    login(client)
+    cookie = client.get_cookie("camera_session", domain="127.0.0.1")
+    second = create_app(settings, store).test_client()
+    second.set_cookie("camera_session", cookie.value, domain="127.0.0.1")
+    assert call(second, "/api/status").status_code == 200
+    set_password(settings, "viewer", "another-secure-password")
+    assert call(second, "/api/status").status_code == 401
+
+
+def test_validation_and_date_api(web):
+    client, _, _ = web
+    login(client)
+    assert (
+        call(client, "/api/cameras/e330/timeline?date=2026-12-03").json["clips"][0][
+            "duration"
+        ]
+        == 8
+    )
+    assert (
+        call(
+            client, "/api/cameras/e330/timeline?date=2026-12-03&tz=invalid"
+        ).status_code
+        == 400
+    )
+    assert call(client, "/api/cameras/e330/days").json["days"] == ["2026-12-03"]
+    assert client.get("/", base_url="http://evil.invalid").status_code == 400
+    assert call(client, "/assets/../../config.py").status_code == 404
+
+
+def test_login_rate_limit(web):
+    client, _, _ = web
+    for _ in range(10):
+        assert (
+            call(
+                client,
+                "/api/auth/login",
+                "POST",
+                json={"username": "viewer", "password": "wrong"},
+                headers={"Origin": ORIGIN},
+            ).status_code
+            == 401
+        )
+    assert login(client).status_code == 429
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (None, (0, 99, False)),
+        ("bytes=0-0", (0, 0, True)),
+        ("bytes=90-", (90, 99, True)),
+        ("bytes=-200", (0, 99, True)),
+    ],
+)
+def test_range(value, expected):
+    assert byte_range(value, 100) == expected
+
+
+@pytest.mark.parametrize(
+    "value", ["bytes=-0", "bytes=100-", "bytes=20-10", "bytes=1-2,3-4", "junk"]
+)
+def test_invalid_range(value):
+    with pytest.raises(ValueError):
+        byte_range(value, 100)
+
+
+def test_synchronized_cameras_share_utc_window(settings, archive):
+    store, add = archive
+    settings.cameras[1]["timezone"] = "America/Chicago"
+    add("camera/e330/Room_00_20261203100000.mp4")
+    add("camera/entry/Room_00_20261203090000.mp4")
+    run_index(settings, store, 1796324400)
+    set_password(settings, "viewer", "correct-demo-password")
+    client = create_app(settings, store).test_client()
+    login(client)
+    a = call(
+        client, "/api/cameras/e330/timeline?date=2026-12-03&tz=America/New_York"
+    ).json
+    b = call(
+        client, "/api/cameras/entry/timeline?date=2026-12-03&tz=America/New_York"
+    ).json
+    assert a["start"] == b["start"] and a["end"] == b["end"]
+    assert a["clips"][0]["start"] == b["clips"][0]["start"]

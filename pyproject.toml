@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "camera-control"
+version = "0.1.0"
+description = "Private camera archive with a recording timeline"
+requires-python = ">=3.12"
+dependencies = ["Flask>=3.1,<4", "boto3>=1.35,<2", "gunicorn>=23,<24", "tzdata>=2025.1"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+camera-control = "camera_control.cli:main"
+
+[tool.setuptools.package-data]
+camera_control = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+include = ["camera_control*"]

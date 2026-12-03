@@ -1,0 +1,285 @@
+import re
+import time
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from flask import Flask, Response, g, jsonify, request, send_from_directory
+from werkzeug.exceptions import HTTPException
+from . import auth
+from .config import Settings
+from .db import initialize, connect
+from .health import status, send, state_set
+from .media import day_bounds, timeline
+from .storage import make_store, MissingObject, ObjectChanged, StoreUnavailable
+
+
+def byte_range(value, size):
+    if not value:
+        return 0, size - 1, False
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", value)
+    if not match or not any(match.groups()):
+        raise ValueError("Invalid range")
+    first, last = match.groups()
+    if not first:
+        count = int(last)
+        if count <= 0:
+            raise ValueError("Invalid suffix range")
+        start, end = max(0, size - count), size - 1
+    else:
+        start, end = int(first), min(int(last), size - 1) if last else size - 1
+    if start >= size or start > end:
+        raise ValueError("Unsatisfiable range")
+    return start, end, True
+
+
+def create_app(settings=None, store=None):
+    settings = (settings or Settings.from_env()).validate()
+    initialize(settings)
+    store = store or make_store(settings)
+    app = Flask(__name__, static_folder=None)
+    app.config.update(MAX_CONTENT_LENGTH=4096, MAX_FORM_MEMORY_SIZE=4096)
+    static = Path(__file__).parent / "static"
+
+    @app.before_request
+    def guard():
+        if request.host != settings.origin.split("://", 1)[1]:
+            return jsonify(error="invalid_host"), 400
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            if request.headers.get("Origin") != settings.origin:
+                return jsonify(error="invalid_origin"), 403
+        if request.path.startswith("/api/") and request.path != "/api/auth/login":
+            g.username = auth.current_user(settings, request.cookies.get(auth.COOKIE))
+            if not g.username:
+                return jsonify(error="authentication_required"), 401
+
+    @app.after_request
+    def headers(response):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        )
+        response.headers["Permissions-Policy"] = (
+            "camera=(), microphone=(), geolocation=()"
+        )
+        if settings.secure:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
+
+    @app.errorhandler(Exception)
+    def error(exc):
+        if isinstance(exc, HTTPException):
+            return jsonify(error=exc.name.lower().replace(" ", "_")), exc.code
+        # Do not log raw exception strings from storage libraries.
+        app.logger.error("Request failed: %s", type(exc).__name__)
+        return jsonify(error="internal_error"), 500
+
+    @app.get("/")
+    def home():
+        return send_from_directory(static, "index.html")
+
+    @app.get("/assets/<path:name>")
+    def assets(name):
+        return send_from_directory(static, name)
+
+    @app.post("/api/auth/login")
+    def login():
+        data = request.get_json(silent=True) or {}
+        username, password = data.get("username", ""), data.get("password", "")
+        if (
+            not isinstance(username, str)
+            or not isinstance(password, str)
+            or len(username) > 80
+            or len(password) > 256
+        ):
+            return jsonify(error="invalid_credentials"), 400
+        token, err = auth.login(
+            settings, username, password, request.remote_addr or "unknown"
+        )
+        if err:
+            response = jsonify(error=err)
+            response.status_code = 429 if err == "rate_limited" else 401
+            if response.status_code == 429:
+                response.headers["Retry-After"] = "900"
+            return response
+        response = jsonify(username=username)
+        response.set_cookie(
+            auth.COOKIE,
+            token,
+            secure=settings.secure,
+            httponly=True,
+            samesite="Strict",
+            max_age=settings.session_hours * 3600,
+            path="/",
+        )
+        return response
+
+    @app.post("/api/auth/logout")
+    def logout():
+        auth.logout(settings, request.cookies.get(auth.COOKIE))
+        response = jsonify(ok=True)
+        response.delete_cookie(
+            auth.COOKIE,
+            path="/",
+            secure=settings.secure,
+            httponly=True,
+            samesite="Strict",
+        )
+        return response
+
+    @app.get("/api/auth/me")
+    def me():
+        return jsonify(username=g.username, demo=settings.demo)
+
+    @app.get("/api/status")
+    def get_status():
+        return jsonify(status(settings))
+
+    @app.post("/api/health/test-alert")
+    def test_alert():
+        if not settings.ntfy_url:
+            return jsonify(error="notifications_not_configured"), 409
+        from .health import state_get
+
+        previous = state_get(settings, "notification_test_attempt")
+        if previous and time.time() - previous < 60:
+            return jsonify(error="try_again_in_one_minute"), 429
+        state_set(settings, "notification_test_attempt", time.time())
+        if not send(
+            settings.ntfy_url,
+            "Camera archive: test notification. Confirm receipt on your phone.",
+        ):
+            return jsonify(error="notification_service_unavailable"), 503
+        state_set(settings, "notification_accepted", time.time())
+        return jsonify(accepted=True, phone_confirmed=False)
+
+    def get_camera(cid):
+        return next((c for c in settings.cameras if c["id"] == cid), None)
+
+    @app.get("/api/cameras/<cid>/days")
+    def days(cid):
+        camera = get_camera(cid)
+        if not camera:
+            return jsonify(error="unknown_camera"), 404
+        tz = ZoneInfo(camera["timezone"])
+        with connect(settings) as con:
+            rows = con.execute(
+                "SELECT start,end FROM recordings WHERE camera_id=? AND status='ready' ORDER BY start",
+                (cid,),
+            )
+            found = set()
+            for r in rows:
+                found.add(datetime.fromtimestamp(r["start"], tz).date().isoformat())
+                found.add(
+                    datetime.fromtimestamp(r["end"] - 0.001, tz).date().isoformat()
+                )
+        return jsonify(days=sorted(found), timezone=camera["timezone"])
+
+    @app.get("/api/cameras/<cid>/timeline")
+    def get_timeline(cid):
+        camera = get_camera(cid)
+        if not camera:
+            return jsonify(error="unknown_camera"), 404
+        tz = request.args.get("tz", camera["timezone"])
+        try:
+            start, end = day_bounds(request.args.get("date", ""), tz)
+        except (ValueError, ZoneInfoNotFoundError):
+            return jsonify(error="invalid_date_or_timezone"), 400
+        with connect(settings) as con:
+            rows = con.execute(
+                "SELECT * FROM recordings WHERE camera_id=? AND status='ready' AND start<? AND end>? ORDER BY start",
+                (cid, end, start),
+            ).fetchall()
+        result = timeline(rows, start, end, time.time())
+        result.update(timezone=tz, mode=camera.get("mode", "continuous"))
+        return jsonify(result)
+
+    def media(rid, download=False):
+        with connect(settings) as con:
+            r = con.execute("SELECT * FROM recordings WHERE id=?", (rid,)).fetchone()
+        if not r:
+            return jsonify(error="unknown_recording"), 404
+        if r["status"] == "missing":
+            return jsonify(error="recording_no_longer_available"), 410
+        if r["status"] != "ready":
+            return jsonify(error="recording_not_ready"), 422
+        try:
+            obj = store.head(r["object_key"])
+            if obj.etag != r["etag"] or obj.size != r["size"]:
+                return jsonify(error="recording_changed_wait_for_index"), 409
+            range_header = request.headers.get("Range")
+            if request.headers.get("If-Range") not in {None, obj.etag}:
+                range_header = None
+            try:
+                start, end, partial = byte_range(range_header, obj.size)
+            except ValueError:
+                response = jsonify(error="invalid_range")
+                response.status_code = 416
+                response.headers["Content-Range"] = f"bytes */{obj.size}"
+                return response
+            stream = (
+                None
+                if request.method == "HEAD"
+                else store.read(obj.key, start, end, obj.etag)
+            )
+        except MissingObject:
+            with connect(settings) as con:
+                con.execute("UPDATE recordings SET status='missing' WHERE id=?", (rid,))
+            return jsonify(error="recording_no_longer_available"), 410
+        except ObjectChanged:
+            return jsonify(error="recording_changed_wait_for_index"), 409
+        except StoreUnavailable:
+            response = jsonify(error="storage_temporarily_unavailable")
+            response.status_code = 503
+            response.headers["Retry-After"] = "10"
+            return response
+        token = request.cookies.get(auth.COOKIE)
+
+        def chunks():
+            try:
+                remaining = end - start + 1
+                while remaining:
+                    if not auth.current_user(settings, token):
+                        break
+                    chunk = stream.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                    yield chunk
+            finally:
+                if stream:
+                    stream.close()
+
+        response = Response(
+            chunks() if stream else (),
+            status=206 if partial else 200,
+            mimetype="video/mp4",
+        )
+        if stream:
+            response.call_on_close(stream.close)
+        response.headers.update(
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(end - start + 1),
+                "ETag": obj.etag,
+            }
+        )
+        if partial:
+            response.headers["Content-Range"] = f"bytes {start}-{end}/{obj.size}"
+        if download:
+            # Safe portable filename, no storage key disclosure.
+            response.headers["Content-Disposition"] = (
+                f'attachment; filename="recording-{rid}.mp4"'
+            )
+        return response
+
+    @app.route("/api/recordings/<int:rid>/stream", methods=["GET", "HEAD"])
+    def stream(rid):
+        return media(rid)
+
+    @app.route("/api/recordings/<int:rid>/download", methods=["GET", "HEAD"])
+    def download(rid):
+        return media(rid, True)
+
+    return app

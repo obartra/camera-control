@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Camera archive</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/assets/app.css" />
+    <script type="module" src="/assets/app.js"></script>
+  </head>
+  <body>
+    <div id="login" class="login-shell">
+      <form id="login-form" class="login-card">
+        <div class="brand-mark" aria-hidden="true">◉</div>
+        <p class="eyebrow">CAMERA ARCHIVE</p>
+        <h1>A little closer<br />to home.</h1>
+        <p class="muted">Sign in to your private recording archive.</p>
+        <label
+          >Username<input
+            name="username"
+            autocomplete="username"
+            required /></label
+        ><label
+          >Password<input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+        /></label>
+        <button class="primary" type="submit">Sign in</button>
+        <p id="login-error" role="alert"></p>
+      </form>
+    </div>
+    <div id="app" hidden>
+      <header class="topbar">
+        <a href="/" class="brand"
+          ><span class="brand-mark" aria-hidden="true">◉</span> Camera
+          archive</a
+        >
+        <div class="top-actions">
+          <span id="demo" class="demo" hidden>GENERATED DEMO</span
+          ><button id="health-button" class="status-button">
+            Checking archive</button
+          ><button id="logout" class="quiet">Sign out</button>
+        </div>
+      </header>
+      <main>
+        <p id="demo-banner" class="demo-banner" hidden>
+          Generated sample footage · This is a local demo.
+        </p>
+        <section class="heading">
+          <div>
+            <p class="eyebrow">YOUR SPACE, IN VIEW</p>
+            <h1>Recordings</h1>
+            <p class="muted">Find a moment. Pick up where you left off.</p>
+          </div>
+          <div class="date-control">
+            <label for="date">Recording date</label
+            ><input id="date" type="date" /><span
+              id="timezone"
+              class="muted"
+            ></span>
+          </div>
+        </section>
+        <div class="workspace">
+          <aside class="camera-sidebar">
+            <div class="section-label">
+              CAMERAS <span id="camera-count"></span>
+            </div>
+            <div id="cameras" role="group" aria-label="Select camera"></div>
+            <div class="storage-card">
+              <span class="storage-icon" aria-hidden="true">▤</span>
+              <p>Shared recording space</p>
+              <strong id="storage-value">—</strong
+              ><progress
+                id="storage-meter"
+                max="100"
+                value="0"
+                aria-label="Storage used"
+              ></progress>
+              <p id="storage-detail" class="muted small"></p>
+            </div>
+          </aside>
+          <section class="recording-area" aria-label="Recording viewer">
+            <div class="player-card">
+              <div class="player-top">
+                <div>
+                  <span class="camera-dot"></span
+                  ><strong id="camera-name">Select a camera</strong>
+                </div>
+                <div class="viewer-tools">
+                  <button id="sync-toggle" aria-pressed="false">
+                    Sync cameras</button
+                  ><span id="clip-clock">—</span>
+                </div>
+              </div>
+              <div id="media-grid" class="media-grid">
+                <div class="video-wrap">
+                  <video
+                    id="video"
+                    controls
+                    playsinline
+                    preload="metadata"
+                  ></video>
+                  <div id="player-placeholder" class="placeholder">
+                    <span aria-hidden="true">◷</span>
+                    <h2>Your day, recorded.</h2>
+                    <p>Choose a recording on the timeline.</p>
+                  </div>
+                </div>
+                <div id="sync-panel" class="sync-panel" hidden>
+                  <div class="sync-caption">
+                    <label for="sync-camera">Compare with</label
+                    ><select id="sync-camera"></select>
+                  </div>
+                  <video
+                    id="sync-video"
+                    playsinline
+                    muted
+                    preload="metadata"
+                  ></video>
+                  <div id="sync-empty" class="sync-empty">
+                    Select a time to compare.
+                  </div>
+                  <p id="sync-status" class="sync-status">
+                    Same recording time · audio off
+                  </p>
+                </div>
+              </div>
+              <div class="player-controls">
+                <div class="transport">
+                  <button
+                    id="previous"
+                    title="Previous recording"
+                    aria-label="Previous recording"
+                  >
+                    Previous</button
+                  ><button id="back" aria-label="Back ten seconds">−10s</button
+                  ><button id="forward" aria-label="Forward ten seconds">
+                    +10s</button
+                  ><button
+                    id="next"
+                    title="Next recording"
+                    aria-label="Next recording"
+                  >
+                    Next
+                  </button>
+                </div>
+                <div class="play-options">
+                  <label class="sr-only" for="speed">Playback speed</label
+                  ><select id="speed">
+                    <option value="0.5">0.5×</option>
+                    <option value="1" selected>1× speed</option>
+                    <option value="1.5">1.5×</option>
+                    <option value="2">2×</option>
+                    <option value="4">4×</option></select
+                  ><a id="download" class="button" aria-disabled="true"
+                    >Download clip</a
+                  >
+                </div>
+              </div>
+            </div>
+            <div id="notice" class="notice" role="status" hidden>
+              <span id="notice-text"></span
+              ><button id="jump" hidden>Jump to next recording</button>
+            </div>
+            <div class="timeline-card">
+              <div class="timeline-heading">
+                <div>
+                  <h2>Timeline</h2>
+                  <p id="coverage" class="muted small">Loading recordings…</p>
+                </div>
+                <label class="zoom-label"
+                  >View<select id="zoom">
+                    <option value="0">Full day</option>
+                    <option value="21600">6 hours</option>
+                    <option value="7200">2 hours</option>
+                    <option value="1800">30 minutes</option>
+                    <option value="600" selected>10 minutes</option>
+                  </select></label
+                >
+              </div>
+              <div class="timeline-nav">
+                <button id="pan-back" aria-label="Earlier on timeline">
+                  Earlier</button
+                ><span id="timeline-position">—</span
+                ><button id="pan-next" aria-label="Later on timeline">
+                  Later
+                </button>
+              </div>
+              <canvas
+                id="timeline"
+                height="116"
+                aria-label="Recording timeline. Use the time slider below to seek."
+              ></canvas
+              ><label class="sr-only" for="scrub">Seek to time</label
+              ><input
+                id="scrub"
+                type="range"
+                step="1"
+                min="0"
+                max="86400"
+                value="0"
+              />
+              <div class="legend">
+                <span><i class="available"></i>Recorded</span
+                ><span><i class="gap"></i>No footage</span
+                ><span id="selected-time">—</span>
+              </div>
+            </div>
+            <div class="clips-heading">
+              <h2>On this day</h2>
+              <button id="refresh">Refresh recordings</button
+              ><span id="clip-count" class="muted small"></span>
+            </div>
+            <div id="clip-list" class="clip-list"></div>
+          </section>
+        </div>
+        <footer>
+          Private recording archive
+          <span>Times follow the selected camera’s timezone.</span>
+        </footer>
+      </main>
+    </div>
+    <dialog id="health-dialog">
+      <div class="dialog-heading">
+        <h2>Archive health</h2>
+        <button id="close-health" aria-label="Close health details">
+          Close
+        </button>
+      </div>
+      <p class="muted">
+        Recording delivery and server health are separate from the Reolink app
+        connection.
+      </p>
+      <div id="health-details"></div>
+      <button id="test-alert">Send a test notification</button>
+      <p id="alert-result" role="status"></p>
+    </dialog>
+  </body>
+</html>

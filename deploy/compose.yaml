@@ -1,0 +1,38 @@
+# Optional alternative to systemd. Never attach to or recreate the camera-ftps stack.
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    env_file: /etc/camera-control/app.env
+    ports: ["127.0.0.1:8091:8091"]
+    volumes:
+      - camera-control-data:/data
+      - /etc/camera-control:/etc/camera-control:ro
+      - /run/camera-control:/run/camera-control:ro
+    mem_limit: 256m
+    cpus: 0.6
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["camera-control", "worker"]
+    env_file: /etc/camera-control/app.env
+    volumes:
+      - camera-control-data:/data
+      - /etc/camera-control:/etc/camera-control:ro
+      - /run/camera-control:/run/camera-control:ro
+    mem_limit: 192m
+    cpus: 0.3
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+volumes:
+  camera-control-data:

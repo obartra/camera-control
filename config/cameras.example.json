@@ -1,0 +1,4 @@
+[
+  {"id":"e330","name":"Living room","prefix":"camera/e330/","timezone":"America/New_York","mode":"continuous","stale_seconds":1800},
+  {"id":"entry","name":"Entryway","prefix":"camera/entry/","timezone":"America/New_York","mode":"continuous","stale_seconds":1800}
+]
