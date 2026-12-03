@@ -1281,3 +1281,53 @@ wa-dialog.drawer::part(body) {
 .clock-status .follow-delay {
   position: static;
 }
+
+/* Safe areas apply to the entire standalone workspace, including landscape. */
+body {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+#app {
+  height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+.login-shell {
+  min-height: calc(
+    100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+  );
+}
+.login-action {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 16px;
+  padding: 12px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  color: #05271a;
+  background: var(--accent);
+  border: 0;
+  border-radius: 6px;
+}
+.install-link {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  min-height: 44px;
+  padding: 8px;
+  margin-top: 12px;
+  font-size: 14px;
+}
+#install-dialog {
+  color: #e5eaf0;
+  background: var(--chrome);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 24px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+#install-dialog::backdrop {
+  background: #0009;
+}

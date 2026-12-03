@@ -2,38 +2,60 @@
 <html lang="en" class="wa-dark">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
     <meta name="color-scheme" content="dark" />
     <title>Camera archive</title>
-    <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="/assets/components.css" />
+    <meta name="theme-color" content="#0d1117" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="Cameras" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/assets/icon-192.png" />
+    <link rel="apple-touch-icon" href="/assets/icon-180.png" />
     <link rel="stylesheet" href="/assets/app.css" />
-    <script src="/assets/hls.light.min.js" defer></script>
-    <script type="module" src="/assets/app.js"></script>
+    <script type="module" src="/assets/bootstrap.js"></script>
   </head>
   <body>
-    <div id="login" class="login-shell">
-      <form id="login-form" class="login-card">
+    <main id="login" class="login-shell">
+      <section class="login-card">
         <div class="brand-mark" aria-hidden="true"></div>
         <p class="eyebrow">CAMERA ARCHIVE</p>
         <h1>Your home, in view.</h1>
         <p class="muted">One place. Every recorded moment.</p>
-        <label
-          >Username<input
-            name="username"
-            autocomplete="username"
-            required /></label
-        ><label
-          >Password<input
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            required /></label
-        ><wa-button class="primary" type="submit">Sign in</wa-button>
+        <a
+          id="google-login"
+          class="login-action"
+          href="/auth/google/start"
+          hidden
+          >Continue with Google</a
+        >
+        <form id="login-form" hidden>
+          <label
+            >Username<input
+              name="username"
+              autocomplete="username"
+              required /></label
+          ><label
+            >Password<input
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required /></label
+          ><button class="login-action" type="submit">Sign in</button>
+        </form>
         <p id="login-error" role="alert"></p>
-      </form>
-    </div>
-    <div id="app" hidden>
+        <button type="button" class="install-link" data-install>
+          Install app
+        </button>
+      </section>
+    </main>
+    <div id="app" role="main" hidden>
       <header class="topbar">
         <div class="brand">
           <wa-button id="rail-toggle" aria-expanded="true">Cameras</wa-button
@@ -248,8 +270,27 @@
       <p class="muted" id="recordings-camera"></p>
       <div id="clip-list" class="clip-list"></div
     ></wa-dialog>
+    <dialog id="install-dialog" aria-labelledby="install-title">
+      <h2 id="install-title">Install Camera Archive</h2>
+      <p>
+        On iPhone or iPad, open this site in Safari, tap Share, then Add to Home
+        Screen. Turn on Open as Web App if offered.
+      </p>
+      <p>
+        On Android or desktop, use your browser’s Install app or Add to Home
+        Screen menu.
+      </p>
+      <p>
+        Internet access is required for recordings. Installing does not enable
+        background playback or notifications.
+      </p>
+      <button id="install-close" class="login-action">Got it</button>
+    </dialog>
     <wa-dialog id="health-dialog" class="drawer" label="Health & storage"
       ><div id="health-details"></div>
+      <button type="button" class="install-link" data-install>
+        Install on this device
+      </button>
       <section class="health-section">
         <h3>Shared storage</h3>
         <strong id="storage-value">—</strong

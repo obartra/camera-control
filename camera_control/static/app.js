@@ -33,15 +33,24 @@ let densityCache = null;
 let expandedLanes = false,
   focusGeneration = 0;
 const selectedClips = () => [...timelines.values()].flatMap((d) => d.clips);
-const formatTime = (t, seconds = true) =>
-  new Intl.DateTimeFormat(undefined, {
-    timeZone: camera?.timezone || "UTC",
-    hour: "2-digit",
-    minute: "2-digit",
-    ...(seconds ? { second: "2-digit" } : {}),
-    hour12: false,
-    timeZoneName: "short",
-  }).format(new Date(t * 1000));
+const timeFormatters = new Map();
+const formatTime = (t, seconds = true) => {
+  const zone = camera?.timezone || "UTC",
+    key = `${zone}:${seconds}`;
+  if (!timeFormatters.has(key))
+    timeFormatters.set(
+      key,
+      new Intl.DateTimeFormat(undefined, {
+        timeZone: zone,
+        hour: "2-digit",
+        minute: "2-digit",
+        ...(seconds ? { second: "2-digit" } : {}),
+        hour12: false,
+        timeZoneName: "short",
+      }),
+    );
+  return timeFormatters.get(key).format(new Date(t * 1000));
+};
 const duration = (t) =>
   t >= 3600
     ? `${(t / 3600).toFixed(1)} hr`
@@ -111,29 +120,6 @@ function signOutUI() {
   $("app").hidden = true;
   $("login").hidden = false;
 }
-$("login-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const loginForm = e.currentTarget;
-  const form = new FormData(loginForm);
-  $("login-error").textContent = "";
-  const button = loginForm.querySelector("wa-button");
-  button.disabled = true;
-  try {
-    await api("/api/auth/login", {
-      method: "POST",
-      body: JSON.stringify(Object.fromEntries(form)),
-    });
-    loginForm.reset();
-    await boot();
-  } catch (err) {
-    $("login-error").textContent =
-      err.message === "rate_limited"
-        ? "Too many attempts. Please try again in 15 minutes."
-        : "Could not sign in. Check your username and password.";
-  } finally {
-    button.disabled = false;
-  }
-});
 $("logout").onclick = async () => {
   try {
     await api("/api/auth/logout", { method: "POST" });
@@ -142,7 +128,7 @@ $("logout").onclick = async () => {
     notice("Could not sign out. Please try again.");
   }
 };
-async function boot() {
+export async function boot() {
   const me = await api("/api/auth/me");
   $("login").hidden = true;
   $("app").hidden = false;
@@ -373,10 +359,13 @@ function draw() {
     : Math.min(2, selectedIds.length);
   const height = expandedLanes ? 26 + laneCount * 18 : 64;
   canvas.parentElement.style.height = `${height}px`;
-  canvas.width = Math.max(1, box.width * ratio);
-  canvas.height = height * ratio;
+  const pixelWidth = Math.max(1, Math.round(box.width * ratio)),
+    pixelHeight = Math.round(height * ratio);
+  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
   const ctx = canvas.getContext("2d");
-  ctx.scale(ratio, ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, box.width, height);
   const w = box.width;
   if (!data || !w) return;
   const x = (t) => ((t - viewStart) / (viewEnd - viewStart)) * w;
@@ -1276,4 +1265,3 @@ $("scrub").addEventListener("keydown", (e) => {
   }
 });
 await customElements.whenDefined("wa-button");
-boot().catch(() => signOutUI());

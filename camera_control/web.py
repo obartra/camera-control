@@ -1,3 +1,5 @@
+from functools import lru_cache
+import gzip
 import re
 import hashlib
 import json
@@ -5,15 +7,20 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from flask import Flask, Response, g, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory, redirect
 from werkzeug.exceptions import HTTPException
-from . import auth
+from . import auth, google_login
 from .config import Settings
 from .db import initialize, connect
 from .health import status, send, state_set
 from .media import day_bounds, timeline
 from .playback import Playback, PlaybackError
 from .storage import make_store, MissingObject, ObjectChanged, StoreUnavailable
+
+
+@lru_cache(maxsize=16)
+def compressed_public_asset(body):
+    return gzip.compress(body, compresslevel=5, mtime=0)
 
 
 def byte_range(value, size):
@@ -59,11 +66,11 @@ def create_app(settings=None, store=None):
 
     @app.after_request
     def headers(response):
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("Cache-Control", "no-store")
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         )
         response.headers["Permissions-Policy"] = (
             "camera=(), microphone=(), geolocation=()"
@@ -80,16 +87,119 @@ def create_app(settings=None, store=None):
         app.logger.error("Request failed: %s", type(exc).__name__)
         return jsonify(error="internal_error"), 500
 
+    def public_file(name):
+        response = send_from_directory(static, name, conditional=False)
+        response.headers["Cache-Control"] = "public, max-age=0, must-revalidate"
+        if response.mimetype.startswith("text/") or response.mimetype in {
+            "application/javascript",
+            "application/manifest+json",
+            "application/json",
+        }:
+            response.direct_passthrough = False
+            body = response.get_data()
+            response.vary.add("Accept-Encoding")
+            if request.accept_encodings["gzip"] > 0 and len(body) > 1024:
+                body = compressed_public_asset(body)
+                response.set_data(body)
+                response.headers["Content-Encoding"] = "gzip"
+            response.set_etag(hashlib.sha256(body).hexdigest())
+        return response.make_conditional(request)
+
     @app.get("/")
     def home():
-        return send_from_directory(static, "index.html")
+        return public_file("index.html")
 
     @app.get("/assets/<path:name>")
     def assets(name):
-        return send_from_directory(static, name)
+        return public_file(name)
+
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        response = public_file("manifest.webmanifest")
+        response.headers["Content-Type"] = "application/manifest+json"
+        return response
+
+    @app.get("/sw.js")
+    def service_worker():
+        return public_file("sw.js")
+
+    @app.get("/auth/config")
+    def auth_config():
+        return jsonify(
+            mode=settings.auth_mode,
+            signed_in=bool(
+                auth.current_user(settings, request.cookies.get(auth.COOKIE))
+            ),
+        )
+
+    def session_cookie(response, token):
+        response.set_cookie(
+            auth.COOKIE,
+            token,
+            secure=settings.secure,
+            httponly=True,
+            samesite="Strict",
+            max_age=settings.session_hours * 3600,
+            path="/",
+        )
+        return response
+
+    @app.get("/auth/google/start")
+    def google_start():
+        if settings.auth_mode != "google":
+            return jsonify(error="not_available"), 404
+        try:
+            url, browser = google_login.begin(settings)
+        except ValueError:
+            return jsonify(error="rate_limited"), 429
+        response = redirect(url)
+        response.set_cookie(
+            google_login.COOKIE,
+            browser,
+            secure=settings.secure,
+            httponly=True,
+            samesite="Lax",
+            max_age=600,
+            path="/auth/google",
+        )
+        return response
+
+    @app.get(google_login.CALLBACK)
+    def google_callback():
+        if settings.auth_mode != "google":
+            return jsonify(error="not_available"), 404
+        response = redirect("/?signin=failed")
+        try:
+            transaction = google_login.consume(
+                settings,
+                request.args.get("state"),
+                request.cookies.get(google_login.COOKIE),
+            )
+            code = request.args.get("code", "")
+            if not code or len(code) > 4096 or request.args.get("error"):
+                raise ValueError("Invalid authorization response")
+            username = google_login.exchange(settings, code, transaction)
+            # Revoke any prior local session before issuing the replacement.
+            auth.logout(settings, request.cookies.get(auth.COOKIE))
+            response = session_cookie(
+                redirect("/"), auth.create_session(settings, username)
+            )
+        except Exception:
+            # Never log authorization codes, provider responses, tokens or secrets.
+            app.logger.warning("Google sign-in rejected")
+        response.delete_cookie(
+            google_login.COOKIE,
+            path="/auth/google",
+            secure=settings.secure,
+            httponly=True,
+            samesite="Lax",
+        )
+        return response
 
     @app.post("/api/auth/login")
     def login():
+        if settings.auth_mode != "password":
+            return jsonify(error="password_signin_disabled"), 403
         data = request.get_json(silent=True) or {}
         username, password = data.get("username", ""), data.get("password", "")
         if (

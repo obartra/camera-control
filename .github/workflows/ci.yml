@@ -23,4 +23,4 @@ jobs:
       - run: python -m pip install -r requirements.lock
       - run: python -m pip install -e '.[test]'
       - run: pytest -q
-      - run: node --check camera_control/static/app.js
+      - run: node --check camera_control/static/app.js && node --check camera_control/static/bootstrap.js && node --check camera_control/static/install.js && node --check camera_control/static/sw.js

@@ -390,3 +390,21 @@ test("direct time entry uses unambiguous 24-hour input and rejects invalid value
   for (const text of ["24:00:00", "12:60", "10:00 AM", "00:01:60", "abc"])
     assert.equal(normalizeTime(text), null);
 });
+
+test("settled paused players do not redraw; buffering still recovers", () => {
+  const { player, panes } = fixture();
+  player.time = 105;
+  player.playing = false;
+  player.waiting = false;
+  let updates = 0;
+  player.update = () => updates++;
+  for (let i = 0; i < 100; i++) player.tick();
+  assert.equal(updates, 0);
+  assert.equal(player.time, 105);
+  player.waiting = true;
+  panes[0].video.currentTime = 5;
+  panes[1].video.currentTime = 1;
+  player.tick();
+  assert.equal(player.waiting, false);
+  assert.equal(updates, 1);
+});

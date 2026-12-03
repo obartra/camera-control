@@ -7,7 +7,7 @@ name = "camera-control"
 version = "0.1.0"
 description = "Private camera archive with a recording timeline"
 requires-python = ">=3.12"
-dependencies = ["Flask>=3.1,<4", "boto3>=1.35,<2", "gunicorn>=23,<24", "tzdata>=2025.1"]
+dependencies = ["Flask>=3.1,<4", "boto3>=1.35,<2", "gunicorn>=23,<24", "tzdata>=2025.1", "google-auth>=2.40,<3", "requests>=2.32,<3"]
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10"]

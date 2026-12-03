@@ -40,6 +40,10 @@ For twelve generated cameras: `python scripts/generate_demo.py --directory var-t
 
 Keyboard controls outside form fields and dialogs: **Space** toggles playback, **K** pauses, **L** plays, **←/→** seek ten seconds, **[/]** jump between clips, **F** toggles fullscreen, **G** selects the automatic grid, and **1–9** focus selected cameras. The timeline slider supports one-second arrow-key seeking and one-minute Page Up/Page Down steps.
 
+## Phone installation and sign-in
+
+The app includes a standalone web manifest, home-screen icons, phone safe areas and an Install action. Offline launch shows a generic connection notice; recordings require internet access. Google-only sign-in supports a server-environment email allowlist and disables password access when enabled. See [installation and Google setup](docs/install-and-sign-in.md).
+
 ## Production integration
 
 Read [deployment](docs/deployment.md) before installing anything. There is no automatic deployment workflow. The initial deployment is an authenticated loopback preview on **8091**, using a **read-only key restricted to the camera bucket and prefixes**.
@@ -65,7 +69,7 @@ npm test
 node --check camera_control/static/app.js
 ```
 
-See [verification notes](docs/verification.md) for the test scope and browser checks, and [architecture](docs/architecture.md) for behavior and limits. The sample browser test plan is reproducible without private footage.
+See [local Lighthouse results](docs/performance.md), [verification notes](docs/verification.md) for the test scope and browser checks, and [architecture](docs/architecture.md) for behavior and limits. The sample browser test plan is reproducible without private footage.
 
 ## Current limits
 

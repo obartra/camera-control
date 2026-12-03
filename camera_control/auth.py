@@ -47,6 +47,11 @@ def login(settings, username, password, address, now=None):
     valid = check_password_hash(user[0] if user else DUMMY, password)
     if not user or not valid:
         return None, "invalid_credentials"
+    return create_session(settings, username, now), None
+
+
+def create_session(settings, username, now=None):
+    now = now or time.time()
     token = secrets.token_urlsafe(32)
     with connect(settings) as con:
         con.execute("DELETE FROM sessions WHERE expires<=?", (now,))
@@ -54,7 +59,7 @@ def login(settings, username, password, address, now=None):
             "INSERT INTO sessions VALUES(?,?,?)",
             (token_hash(token), username, now + settings.session_hours * 3600),
         )
-    return token, None
+    return token
 
 
 def current_user(settings, token):
@@ -65,7 +70,16 @@ def current_user(settings, token):
             "SELECT username FROM sessions WHERE token_hash=? AND expires>?",
             (token_hash(token), time.time()),
         ).fetchone()
-        return row[0] if row else None
+        user = row[0] if row else None
+        if settings.auth_mode == "google":
+            return (
+                user
+                if user
+                and user.startswith("google:")
+                and user[7:] in settings.google_allowed_emails
+                else None
+            )
+        return user if user and not user.startswith("google:") else None
 
 
 def logout(settings, token):

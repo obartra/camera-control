@@ -333,7 +333,7 @@ export class ArchivePlayer {
     const now = performance.now();
     const elapsed = Math.min((now - this.lastTick) / 1000, 0.5);
     this.lastTick = now;
-    if (!this.window || this.preparing) return;
+    if (!this.window || this.preparing || (!this.playing && !this.waiting)) return;
     if (this.playing && !this.waiting) this.time += elapsed * this.speed;
     if (this.time >= this.end) {
       if (this.follow) {

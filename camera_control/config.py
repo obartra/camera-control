@@ -27,6 +27,10 @@ class Settings:
     session_hours: int = 24
     scan_pages: int = 4
     probe_bytes: int = 262144
+    auth_mode: str = "password"
+    google_client_id: str = ""
+    google_client_secret: str = field(default="", repr=False)
+    google_allowed_emails: tuple = ()
 
     @property
     def demo(self):
@@ -76,6 +80,24 @@ class Settings:
                 )
         if not 1 <= self.scan_pages <= 20 or not 1 <= self.session_hours <= 168:
             raise ValueError("Invalid resource limits")
+        if self.auth_mode not in {"password", "google"}:
+            raise ValueError("AUTH_MODE must be password or google")
+        if self.auth_mode == "google" and (
+            not self.google_client_id
+            or not self.google_client_secret
+            or not self.google_allowed_emails
+        ):
+            raise ValueError(
+                "Google sign-in requires client ID, secret and an explicit email allowlist"
+            )
+        self.google_allowed_emails = tuple(
+            e.strip().lower() for e in self.google_allowed_emails
+        )
+        if any(
+            not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", e)
+            for e in self.google_allowed_emails
+        ):
+            raise ValueError("Invalid Google email allowlist")
         seen = set()
         for c in self.cameras:
             cid = c["id"]
@@ -95,6 +117,12 @@ class Settings:
     def from_env(cls):
         registry = Path(os.environ.get("CAMERAS_FILE", "config/cameras.example.json"))
         return cls(
+            auth_mode=os.environ.get("AUTH_MODE", "password"),
+            google_client_id=os.environ.get("GOOGLE_CLIENT_ID", ""),
+            google_client_secret=os.environ.get("GOOGLE_CLIENT_SECRET", ""),
+            google_allowed_emails=tuple(
+                filter(None, os.environ.get("GOOGLE_ALLOWED_EMAILS", "").split(","))
+            ),
             data_dir=Path(os.environ.get("DATA_DIR", "var")),
             backend=os.environ.get("STORAGE_BACKEND", "local"),
             origin=os.environ.get("APP_ORIGIN", "http://127.0.0.1:8091"),

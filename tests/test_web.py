@@ -226,3 +226,44 @@ def test_follow_latest_is_authenticated_scoped_and_changes_on_new_upload(
     add("camera/e330/Room_00_20261202235956.mp4")
     run_index(settings, store, 1796324400)
     assert call(client, "/api/follow?cameras=e330").json["end"] == second["end"]
+
+
+def test_installability_public_cache_and_private_no_store(web):
+    import gzip, struct
+
+    client, _, _ = web
+    manifest = call(client, "/manifest.webmanifest")
+    assert manifest.mimetype == "application/manifest+json"
+    assert (
+        manifest.json["display"] == "standalone" and manifest.json["start_url"] == "/"
+    )
+    for icon in manifest.json["icons"]:
+        r = call(client, icon["src"])
+        assert r.data[:8] == b"\x89PNG\r\n\x1a\n"
+        size = int(icon["sizes"].split("x")[0])
+        assert struct.unpack(">II", r.data[16:24]) == (size, size)
+    script = call(client, "/sw.js")
+    assert script.status_code == 200 and b"/api/" not in script.data
+    plain = call(client, "/assets/app.js")
+    compressed = call(client, "/assets/app.js", headers={"Accept-Encoding": "gzip"})
+    assert compressed.headers["Content-Encoding"] == "gzip"
+    assert gzip.decompress(compressed.data) == plain.data
+    assert len(compressed.data) < len(plain.data) / 2
+    assert "must-revalidate" in plain.headers["Cache-Control"]
+    assert (
+        call(
+            client, "/assets/app.js", headers={"If-None-Match": plain.headers["ETag"]}
+        ).status_code
+        == 304
+    )
+    assert (
+        call(
+            client, "/assets/app.js", headers={"Accept-Encoding": "gzip;q=0"}
+        ).headers.get("Content-Encoding")
+        is None
+    )
+    assert call(client, "/auth/config").json["signed_in"] is False
+    assert call(client, "/api/status").headers["Cache-Control"] == "no-store"
+    login(client)
+    assert call(client, "/auth/config").json["signed_in"] is True
+    assert call(client, "/api/status").headers["Cache-Control"] == "no-store"

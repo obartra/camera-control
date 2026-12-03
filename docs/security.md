@@ -17,3 +17,9 @@ The app holds sensitive home footage metadata and must be private even if this s
 The notification URL can itself be a bearer secret. Keep it in the private environment; do not share it in logs, screenshots or this repository. Web notification success means service acceptance only. Topics and actual subscriber authentication should be reviewed before enabling.
 
 Supply-chain dependencies are pinned in requirements.lock. CI installs these pins and runs checks against Python 3.12 and 3.13. Review updates deliberately; a lockfile is not proof that dependencies are vulnerability-free.
+
+## Google sign-in
+
+Google mode is an explicit server environment setting. It rejects password authentication and password-issued sessions. The callback validates a single-use browser-bound state, PKCE, a nonce, Google's token signature/issuer/audience/times, a verified email and the exact server allowlist. Allowed email membership is rechecked on every authenticated request. Provider tokens are discarded after verification. OAuth transactions expire after ten minutes and are capped at 100 pending entries. The database and environment file remain private. See [setup](install-and-sign-in.md).
+
+Only generic public UI assets use revalidated HTTP caching; APIs and media remain no-store. The service worker caches one generic offline document and never intercepts API or OAuth callback requests.

@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-42 Python tests pass locally (Python 3.15), plus sixteen JavaScript player/follower/view-model tests and JavaScript syntax validation. CI also runs Python 3.12 and 3.13, installs FFmpeg, runs the player suite and verifies reproducible bundled assets.
+54 Python tests pass locally (Python 3.15), plus seventeen JavaScript player/follower/view-model tests and JavaScript syntax validation. CI also runs Python 3.12 and 3.13, installs FFmpeg, runs the player suite and verifies reproducible bundled assets.
 
 Coverage includes authentication/Origin/Host, session revocation, scoped storage and range reads, DST/day boundaries, bounded MP4 parsing, fragmented MP4 timing, parser-upgrade reindexing (including partial scans), restart-safe index scans, health/alert deduplication, real FFmpeg HLS preparation, file discontinuities, per-camera gaps, cache reuse/pins/limits, expired or replaced originals, economy conversion dimensions/frame rate, shared-clock drift mapping, buffering both players together and one selected audio source.
 
@@ -45,6 +45,10 @@ Read-only, bounded header inspection of an existing camera object confirmed a fr
 4. Test date navigation, a day without footage, timeline slider/zoom/pan, quality switching and all layouts. Confirm keyboard names and mobile fit.
 5. Throttle the network, then simulate offline/recovery. Confirm visible preparation, bounded retry, a preserved time and shared buffering. Restore the network settings.
 6. Run `pytest -q`, `npm test`, `npm run build` and `node --check camera_control/static/app.js`.
+
+## Installability, authentication and performance
+
+See [performance results](performance.md) for before/after mobile Lighthouse measurements and [Google setup](install-and-sign-in.md) for the sign-in boundary. Manifest/icons, generic offline fallback/recovery and lazy-loaded login were checked locally. Authentication tests include actual signed JWT verification as well as mocked provider failure and session/access-control cases. Actual Google client provisioning and live sign-in remain pending.
 
 ## Open production validation
 

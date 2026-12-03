@@ -12,6 +12,7 @@
     "lucide": "1.87.0"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "lighthouse": "13.7.0"
   }
 }
