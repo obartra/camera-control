@@ -1200,3 +1200,15 @@ wa-button.icon-button::part(label) {
     max-width: 130px;
   }
 }
+
+/* Explicit vertical layouts scroll instead of shrinking many feeds to labels. */
+.media-grid[data-layout="stack"] {
+  grid-template-rows: repeat(var(--rows, 1), minmax(160px, 1fr));
+  overflow: auto;
+}
+.media-grid.focus-grid:has(> :nth-child(2):last-child) {
+  grid-template-rows: minmax(0, 1fr);
+}
+.media-grid.focus-grid:has(> :nth-child(2):last-child) > :first-child {
+  grid-row: span 1;
+}
