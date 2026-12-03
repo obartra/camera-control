@@ -157,9 +157,9 @@ wa-button[disabled] {
   display: flex;
   color: #a8b8c8;
 }
-.brand-mark svg {
-  width: 19px;
-  height: 19px;
+.brand-mark img {
+  display: block;
+  border-radius: 22%;
 }
 .topbar {
   height: 48px;

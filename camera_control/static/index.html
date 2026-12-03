@@ -7,7 +7,28 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <meta name="color-scheme" content="dark" />
-    <title>Camera archive</title>
+    <title>Camera Control — Your home, in view.</title>
+    <meta name="application-name" content="Camera Control" />
+    <meta name="description" content="Your private camera archive. Follow the latest recordings, explore timelines, and play multiple cameras together." />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <link rel="canonical" href="__APP_ORIGIN__/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Camera Control" />
+    <meta property="og:title" content="Camera Control — Your home, in view." />
+    <meta property="og:description" content="Your private camera archive. Follow the latest recordings, explore timelines, and play multiple cameras together." />
+    <meta property="og:url" content="__APP_ORIGIN__/" />
+    <meta property="og:image" content="__APP_ORIGIN__/assets/camera-control-share.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Mint aperture and home lens beside Camera Control — Your home, in view." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Camera Control — Your home, in view." />
+    <meta name="twitter:description" content="Your private camera archive, with synchronized timelines and continuous viewing." />
+    <meta name="twitter:image" content="__APP_ORIGIN__/assets/camera-control-share.jpg" />
+    <meta name="twitter:image:alt" content="Mint aperture and home lens beside Camera Control — Your home, in view." />
+    <meta name="msapplication-TileColor" content="#06080b" />
+    <meta name="msapplication-config" content="/browserconfig.xml" />
     <meta name="theme-color" content="#0d1117" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -17,16 +38,21 @@
     />
     <meta name="apple-mobile-web-app-title" content="Cameras" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" href="/assets/icon-192.png" />
-    <link rel="apple-touch-icon" href="/assets/icon-180.png" />
+    <link rel="icon" href="/favicon.ico?v=aperture-1" sizes="16x16 32x32 48x48 256x256" />
+    <link rel="icon" type="image/png" href="/assets/aperture-32.png" sizes="32x32" />
+    <link rel="icon" type="image/png" href="/assets/aperture-192.png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/assets/aperture-180.png" sizes="180x180" />
+    <link rel="apple-touch-icon" href="/assets/aperture-167.png" sizes="167x167" />
+    <link rel="apple-touch-icon" href="/assets/aperture-152.png" sizes="152x152" />
+    <link rel="apple-touch-icon" href="/assets/aperture-120.png" sizes="120x120" />
     <link rel="stylesheet" href="/assets/app.css" />
     <script type="module" src="/assets/bootstrap.js"></script>
   </head>
   <body>
     <main id="login" class="login-shell">
       <section class="login-card">
-        <div class="brand-mark" aria-hidden="true"></div>
-        <p class="eyebrow">CAMERA ARCHIVE</p>
+        <div class="brand-mark" aria-hidden="true"><img src="/assets/aperture-120.png" width="64" height="64" alt="" /></div>
+        <p class="eyebrow">CAMERA CONTROL</p>
         <h1>Your home, in view.</h1>
         <p class="muted">One place. Every recorded moment.</p>
         <a
@@ -60,8 +86,8 @@
       <header class="topbar">
         <div class="brand">
           <wa-button id="rail-toggle" aria-expanded="true">Cameras</wa-button
-          ><span class="brand-mark" aria-hidden="true"></span
-          ><strong>Archive</strong
+          ><span class="brand-mark" aria-hidden="true"><img src="/assets/aperture-48.png" width="24" height="24" alt="" /></span
+          ><strong>Camera Control</strong
           ><span
             id="demo"
             class="demo"
@@ -275,7 +301,7 @@
       <div id="clip-list" class="clip-list"></div
     ></wa-dialog>
     <dialog id="install-dialog" aria-labelledby="install-title">
-      <h2 id="install-title">Install Camera Archive</h2>
+      <h2 id="install-title">Install Camera Control</h2>
       <p>
         On iPhone or iPad, open this site in Safari, tap Share, then Add to Home
         Screen. Turn on Open as Web App if offered.

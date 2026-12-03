@@ -2,6 +2,7 @@ from functools import lru_cache
 import gzip
 import re
 import hashlib
+from html import escape
 import json
 import time
 from datetime import datetime, timezone
@@ -97,6 +98,12 @@ def create_app(settings=None, store=None):
         }:
             response.direct_passthrough = False
             body = response.get_data()
+            if name == "index.html":
+                # Deployment identity comes from the validated environment, never Git
+                # or an untrusted request Host. Include rendered metadata in the ETag.
+                body = body.replace(b"__APP_ORIGIN__", escape(settings.origin, quote=True).encode())
+                response.set_data(body)
+                response.headers.pop("Last-Modified", None)
             response.vary.add("Accept-Encoding")
             if request.accept_encodings["gzip"] > 0 and len(body) > 1024:
                 body = compressed_public_asset(body)
@@ -108,6 +115,23 @@ def create_app(settings=None, store=None):
     @app.get("/")
     def home():
         return public_file("index.html")
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return public_file("favicon.ico")
+
+    @app.get("/apple-touch-icon.png")
+    @app.get("/apple-touch-icon-precomposed.png")
+    def apple_icon():
+        return public_file("aperture-180.png")
+
+    @app.get("/browserconfig.xml")
+    def browser_config():
+        return public_file("browserconfig.xml")
+
+    @app.get("/robots.txt")
+    def robots():
+        return Response("User-agent: *\nDisallow: /\n", mimetype="text/plain")
 
     @app.get("/assets/<path:name>")
     def assets(name):

@@ -14,6 +14,56 @@ from camera_control.web import create_app
 ORIGIN = "http://127.0.0.1:8091"
 
 
+@pytest.mark.parametrize("failure", [None, "truncated", "changed", "cancelled"])
+def test_parallel_source_download_is_bounded_exact_and_fail_closed(tmp_path, failure):
+    import io
+    import threading
+    from camera_control.storage import Object, ObjectChanged
+    from camera_control.playback import Cancelled
+
+    payload = bytes(range(251)) * 32000
+    obj = Object("camera/e330/sample.mp4", len(payload), "immutable-etag", 0)
+    barrier = threading.Barrier(4, timeout=5)
+    streams, ranges = [], []
+    session = {"cancel": threading.Event()}
+
+    class Reader(io.BytesIO):
+        def read(self, size=-1):
+            assert 0 < size <= 65536
+            return super().read(size)
+
+    class Store:
+        def read(self, key, start, end, etag):
+            assert key == obj.key and etag == obj.etag
+            ranges.append((start, end))
+            barrier.wait()
+            if start == 0:
+                if failure == "changed":
+                    raise ObjectChanged()
+                if failure == "cancelled":
+                    session["cancel"].set()
+            stream = Reader(payload[start:end + 1 - (1 if failure == "truncated" and start == 0 else 0)])
+            streams.append(stream)
+            return stream
+
+    manager = object.__new__(Playback)
+    manager.store, manager.closed = Store(), False
+    source = tmp_path / "download.mp4"
+    if failure:
+        error = {"changed": ObjectChanged, "truncated": PlaybackError, "cancelled": Cancelled}[failure]
+        with pytest.raises(error):
+            manager._download(obj, source, session, time.monotonic() + 10)
+    else:
+        manager._download(obj, source, session, time.monotonic() + 10)
+        assert source.read_bytes() == payload
+        assert session["progress"] == {"stage": "downloading", "percent": 100}
+    assert len(ranges) == 4
+    assert all(stream.closed for stream in streams)
+    ordered = sorted(ranges)
+    assert ordered[0][0] == 0 and ordered[-1][1] == obj.size - 1
+    assert all(a[1] + 1 == b[0] for a, b in zip(ordered, ordered[1:]))
+
+
 def wait(manager, sid):
     for _ in range(300):
         result = manager.get(sid)

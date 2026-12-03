@@ -123,8 +123,4 @@ export function initializeIcons() {
     ["focus", "PictureInPicture2", "Focus on the selected camera"],
   ])
     setIcon(document.querySelector(`[data-layout="${layout}"]`), icon, label);
-  for (const element of document.querySelectorAll(".brand-mark"))
-    element.replaceChildren(
-      createElement(Camera, { width: 22, height: 22, "aria-hidden": "true" }),
-    );
 }

@@ -253,7 +253,13 @@ async function selectCamera(id) {
   $("camera-name").textContent = camera.name;
   updateTimezone();
   $("date").value = localDay(camera.newest || Date.now() / 1000);
-  await loadDay();
+  // Start directly at the newest completed edge. Preparing the day's first
+  // recording here wastes a cold download before Follow latest can begin.
+  data = null;
+  timelines = new Map();
+  notice("");
+  $("coverage").textContent = "Finding latest recordings…";
+  await follower.start();
 }
 async function loadDay() {
   const sequence = ++loadSequence;

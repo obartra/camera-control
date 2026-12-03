@@ -1,5 +1,5 @@
 // Cache only a generic offline notice. Never store footage, API responses or auth.
-const CACHE = "camera-offline-v1";
+const CACHE = "camera-offline-v2";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     caches.open(CACHE).then((cache) => cache.add("/assets/offline.html")),

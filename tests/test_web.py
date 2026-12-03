@@ -278,3 +278,33 @@ def test_installability_public_cache_and_private_no_store(web):
     login(client)
     assert call(client, "/auth/config").json["signed_in"] is True
     assert call(client, "/api/status").headers["Cache-Control"] == "no-store"
+
+
+def test_brand_metadata_uses_configured_origin_and_public_icons(web):
+    import gzip
+    from html.parser import HTMLParser
+
+    client, _, _ = web
+    page = call(client, "/")
+    text = page.data.decode()
+    assert "__APP_ORIGIN__" not in text
+    assert '<title>Camera Control — Your home, in view.</title>' in text
+    assert 'content="noindex, nofollow, noarchive"' in text
+    assert 'content="http://127.0.0.1:8091/assets/camera-control-share.jpg"' in text
+    assert gzip.decompress(call(client, "/", headers={"Accept-Encoding": "gzip"}).data) == page.data
+    assert call(client, "/", headers={"If-None-Match": page.headers["ETag"]}).status_code == 304
+    assert b"Disallow: /" in call(client, "/robots.txt").data
+    assert call(client, "/favicon.ico").data[:4] == b"\x00\x00\x01\x00"
+    assert call(client, "/apple-touch-icon.png").data == call(client, "/assets/aperture-180.png").data
+    manifest = call(client, "/manifest.webmanifest").json
+    assert manifest["name"] == "Camera Control"
+    assert manifest["short_name"] == "Cameras"
+    assert any(i["purpose"] == "maskable" for i in manifest["icons"])
+
+    class Links(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "link" and attrs.get("rel") in {"icon", "apple-touch-icon"}:
+                assert call(client, attrs["href"]).status_code == 200
+
+    Links().feed(text)

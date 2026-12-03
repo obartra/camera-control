@@ -39,3 +39,21 @@ Installation metadata was parsed without manifest errors in Chromium. A local se
 ## Remaining production checks
 
 Measure first uncached playback, seek and window-transition latency using actual recording sizes/codecs on the VPS; inspect peak process RSS, FFmpeg CPU and upload continuity. Test physical iPhone Safari/standalone install, safe-area orientation changes, Google return-to-app, authentication expiry and thermal/battery behavior. The current single-core server has bounded processing and may need a lower camera count or pre-generated derivatives for sustained high-resolution multi-camera playback. No server resources or production routing were changed for this audit.
+
+## Latest-first startup and bounded downloads
+
+A signed-in page now starts in Follow latest with muted autoplay. Startup requests
+only the newest completed edge; it no longer prepares the oldest recording first.
+Browse/date navigation remains explicit. An empty archive waits for its first upload.
+
+Sources of at least 8 MB download through four disjoint, ETag-guarded ranges into
+a private temporary file. Each reader holds at most 64 KiB, and the existing 256 MB
+source limit, one preparation worker and 512 MB derivative-cache limit remain.
+FFmpeg starts only after every range finishes. Truncation, object changes or
+cancellation abort preparation and close every read. No archive object is written.
+
+A same-object production comparison on a 100.4 MB recording measured 5.80 seconds
+sequential versus 1.95 seconds with four ranges; SHA-256 contents matched. These
+are download-stage timings, not guaranteed end-to-end startup times. Audio encoding
+is retained: copying this camera's AAC changed the HLS duration beyond the existing
+tolerance. Cold preparation still includes remuxing and can vary with server load.

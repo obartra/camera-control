@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -328,6 +329,61 @@ class Playback:
         if shutil.disk_usage(self.root).free < MAX_SOURCE + MAX_OUTPUT + 512_000_000:
             raise PlaybackError("insufficient_playback_disk_space")
 
+    def _download(self, obj, source, s, deadline):
+        """At most four ETag-guarded ranges, each with a 64 KiB memory buffer.
+
+        Separate file handles write disjoint ranges. FFmpeg never sees a partial
+        file; any failed/truncated range aborts preparation and closes all reads.
+        """
+        if not 0 < obj.size <= MAX_SOURCE:
+            raise PlaybackError("recording_exceeds_playback_limit")
+        self._check(s, deadline)
+        workers = 4 if obj.size >= 8_000_000 else 1
+        width = math.ceil(obj.size / workers)
+        stopped, progress_lock = threading.Event(), threading.Lock()
+        completed = 0
+        s["progress"] = {"stage": "downloading", "percent": 0}
+        with source.open("wb") as f:
+            f.truncate(obj.size)
+
+        def part(start, end):
+            nonlocal completed
+            self._check(s, deadline)
+            if stopped.is_set():
+                raise Cancelled()
+            stream = self.store.read(obj.key, start, end, obj.etag)
+            try:
+                with source.open("r+b") as f:
+                    f.seek(start)
+                    remaining = end - start + 1
+                    while remaining:
+                        self._check(s, deadline)
+                        if stopped.is_set():
+                            raise Cancelled()
+                        chunk = stream.read(min(65536, remaining))
+                        if not chunk or len(chunk) > remaining:
+                            raise PlaybackError("incomplete_recording_read")
+                        f.write(chunk)
+                        remaining -= len(chunk)
+                        with progress_lock:
+                            completed += len(chunk)
+                            s["progress"] = {"stage": "downloading", "percent": int(100 * completed / obj.size)}
+            finally:
+                stream.close()
+
+        if workers == 1:
+            part(0, obj.size - 1)
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = [pool.submit(part, start, min(obj.size - 1, start + width - 1))
+                           for start in range(0, obj.size, width)]
+                try:
+                    for future in as_completed(futures):
+                        future.result()
+                finally:
+                    stopped.set()
+        self._check(s, deadline)
+
     def _convert(self, row, s, deadline):
         # Repackage H.264; normalize other video codecs only for the requested window.
         copy = row["codec"] == "avc1" and s["quality"] == "original"
@@ -388,21 +444,7 @@ class Playback:
         output = work / "output"
         output.mkdir(mode=0o700)
         try:
-            s["progress"] = {"stage": "downloading", "percent": 0}
-            stream = self.store.read(obj.key, 0, obj.size - 1, obj.etag)
-            try:
-                with source.open("wb") as f:
-                    remaining = obj.size
-                    while remaining:
-                        self._check(s, deadline)
-                        chunk = stream.read(min(65536, remaining))
-                        if not chunk:
-                            raise PlaybackError("incomplete_recording_read")
-                        f.write(chunk)
-                        remaining -= len(chunk)
-                        s["progress"] = {"stage": "downloading", "percent": int(100 * (obj.size - remaining) / obj.size)}
-            finally:
-                stream.close()
+            self._download(obj, source, s, deadline)
             args = [
                 "ffmpeg",
                 "-nostdin",
