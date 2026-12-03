@@ -26,8 +26,9 @@ For twelve generated cameras: `python scripts/generate_demo.py --directory var-t
 ## What works
 
 - Authenticated metadata, streaming and original downloads; durable, revocable sessions.
-- Camera/date selection, timezone labels, playback speed, ±10-second seek, next/previous clip, keyboard/touch timeline seeking, zoom and pan.
-- Synchronized playback of up to twelve cameras with a shared UTC clock, play/pause, speed and volume; choose one audio source. Automatic grids, two-column, stacked and focus layouts use compact Web Awesome controls and Lucide icons.
+- Full-height video workspace with a collapsible camera rail, docked transport and timeline, and recordings/health drawers. Camera checkboxes control inclusion; camera names change focus without reloading streams.
+- Date navigation, explicit 24-hour time entry, timezone labels, playback speed, ±10-second seek, next/previous clip, keyboard/touch timeline seeking, zoom and pan. The timeline shows focused-camera coverage and aggregate coverage density, with expandable individual lanes.
+- Synchronized playback of up to twelve cameras with a shared UTC clock, play/pause, speed and volume; choose one audio source. Automatic grids, two-column, stacked and focus layouts use compact Web Awesome controls and Lucide icons. Focus mode keeps a large primary image with a scrollable filmstrip (horizontal on phones); footage is never cropped to fill a tile.
 - Saved views remember camera selection/order, focused camera, layout and quality in this browser, scoped to the signed-in username (up to 20 presets). They do not sync across devices.
 - Follow latest uploads: keep the browser playing as new completed recordings arrive, wait at the archive edge and resume automatically. The view shows its delay; no direct camera connection is needed.
 - The backend stitches adjacent files into authenticated HLS playlists. Genuine gaps are shown per camera while the shared clock and any available camera continue. Buffering a covered camera pauses all selected streams together.
@@ -36,6 +37,8 @@ For twelve generated cameras: `python scripts/generate_demo.py --directory var-t
 - HTTP single-range and suffix-range playback; missing clips return 410, changed clips 409, transient storage failures 503.
 - Per-camera upload freshness and index health, shared-storage reporting from the existing retention report, optional FTP/disk/certificate checks.
 - Optional transition/recovery alerts and external liveness heartbeat. Publishing is opt-in; an accepted notification is never presented as confirmed phone delivery.
+
+Keyboard controls outside form fields and dialogs: **Space** toggles playback, **K** pauses, **L** plays, **←/→** seek ten seconds, **[/]** jump between clips, **F** toggles fullscreen, **G** selects the automatic grid, and **1–9** focus selected cameras. The timeline slider supports one-second arrow-key seeking and one-minute Page Up/Page Down steps.
 
 ## Production integration
 

@@ -14,286 +14,259 @@
   <body>
     <div id="login" class="login-shell">
       <form id="login-form" class="login-card">
-        <div class="brand-mark" aria-hidden="true">◉</div>
+        <div class="brand-mark" aria-hidden="true"></div>
         <p class="eyebrow">CAMERA ARCHIVE</p>
-        <h1>Welcome home.</h1>
-        <p class="muted">Your cameras. One continuous timeline.</p>
+        <h1>Your home, in view.</h1>
+        <p class="muted">One place. Every recorded moment.</p>
         <label
-          >Username<input name="username" autocomplete="username" required
-        /></label>
-        <label
+          >Username<input
+            name="username"
+            autocomplete="username"
+            required /></label
+        ><label
           >Password<input
             name="password"
             type="password"
             autocomplete="current-password"
-            required
-        /></label>
-        <wa-button class="primary" type="submit">Sign in</wa-button>
+            required /></label
+        ><wa-button class="primary" type="submit">Sign in</wa-button>
         <p id="login-error" role="alert"></p>
       </form>
     </div>
     <div id="app" hidden>
       <header class="topbar">
         <div class="brand">
-          <span class="brand-mark" aria-hidden="true">◉</span
-          ><strong>Camera archive</strong
-          ><span class="workspace-label">Personal workspace</span>
-        </div>
-        <div class="top-actions">
-          <span id="demo" class="demo" hidden>DEMO</span
-          ><wa-button id="health-button" size="s">Checking archive</wa-button
-          ><wa-button id="logout" size="s" appearance="plain"
-            >Sign out</wa-button
+          <wa-button id="rail-toggle" aria-expanded="true">Cameras</wa-button
+          ><span class="brand-mark" aria-hidden="true"></span
+          ><strong>Archive</strong
+          ><span
+            id="demo"
+            class="demo"
+            title="Generated sample footage · Local preview"
+            hidden
+            >DEMO</span
+          ><span id="demo-banner" class="sr-only" hidden
+            >Generated sample footage · Local preview</span
           >
         </div>
+        <wa-button-group id="mode-switch" label="Viewing mode"
+          ><wa-button id="browse-mode" aria-pressed="true">Browse</wa-button
+          ><wa-button id="follow-latest" aria-pressed="false"
+            >Follow latest</wa-button
+          ></wa-button-group
+        >
+        <div class="date-control">
+          <wa-button id="day-back">Previous day</wa-button
+          ><label class="sr-only" for="date">Recording date</label
+          ><input id="date" type="date" /><wa-button id="day-next"
+            >Next day</wa-button
+          ><label class="sr-only" for="time-jump"
+            >Jump to local time (24-hour HH:MM:SS)</label
+          ><input
+            id="time-jump"
+            type="text"
+            inputmode="numeric"
+            maxlength="8"
+            pattern="[0-2][0-9]:[0-5][0-9]:[0-5][0-9]"
+            value="10:00:00"
+            title="Jump to local time · 24-hour HH:MM:SS"
+          /><wa-button id="go-time">Go to time</wa-button
+          ><span id="timezone" class="timezone"></span>
+        </div>
+        <div class="top-actions">
+          <wa-button id="views-button">Saved views</wa-button
+          ><wa-button id="health-button">Archive health</wa-button
+          ><wa-button id="logout">Sign out</wa-button>
+        </div>
       </header>
-      <p id="demo-banner" class="demo-banner" hidden>
-        Generated sample footage · Local preview
-      </p>
       <main class="workspace">
-        <aside class="camera-sidebar">
-          <div class="section-label">
-            CAMERAS <span id="camera-count"></span
-            ><wa-button id="select-all" size="s">Select all cameras</wa-button>
+        <aside class="camera-sidebar" aria-label="Camera selection">
+          <div class="rail-heading">
+            <span>CAMERAS <span id="camera-count"></span></span
+            ><wa-button id="select-all">Select all cameras</wa-button>
           </div>
           <div id="cameras" role="group" aria-label="Select cameras"></div>
-          <div class="sidebar-help">
-            Toggle up to 12 cameras. Click a video’s label to focus it.
-          </div>
-          <div class="storage-card">
-            <span class="section-label">SHARED STORAGE</span
-            ><strong id="storage-value">—</strong
-            ><progress
-              id="storage-meter"
-              max="100"
-              value="0"
-              aria-label="Storage used"
-            ></progress>
-            <p id="storage-detail" class="muted small"></p>
+          <div class="rail-footer">
+            <span id="selected-count">1 / 12</span
+            ><wa-button-group label="Camera layout" id="layouts"
+              ><wa-button data-layout="auto" aria-pressed="true">Grid</wa-button
+              ><wa-button data-layout="side" aria-pressed="false"
+                >Split</wa-button
+              ><wa-button data-layout="stack" aria-pressed="false"
+                >Stack</wa-button
+              ><wa-button data-layout="focus" aria-pressed="false"
+                >Focus</wa-button
+              ></wa-button-group
+            >
           </div>
         </aside>
         <section class="recording-area" aria-label="Recording viewer">
-          <div class="workspace-toolbar">
-            <div class="date-control">
-              <wa-button id="day-back" size="s" aria-label="Previous day"
-                >Prev day</wa-button
-              >
-              <label class="sr-only" for="date">Recording date</label
-              ><input id="date" type="date" />
-              <wa-button id="day-next" size="s">Next day</wa-button>
-              <label class="sr-only" for="time-jump">Jump to local time</label>
-              <input id="time-jump" type="time" step="1" value="10:00:00" />
-              <wa-button id="go-time" size="s">Go to time</wa-button
-              ><span id="timezone" class="muted small"></span>
-            </div>
-            <div class="view-options">
-              <label class="sr-only" for="presets">Saved views</label
-              ><select
-                id="presets"
-                title="Views saved in this browser"
-              ></select>
-              <wa-button id="save-preset" size="s">Save view</wa-button
-              ><wa-button id="delete-preset" size="s"
-                >Remove saved view</wa-button
-              >
-              <wa-button id="follow-latest" size="s" aria-pressed="false"
-                >Follow latest uploads</wa-button
-              >
-              <label class="sr-only" for="quality">Playback quality</label
-              ><select id="quality" title="Playback quality">
-                <option value="original">Original quality</option>
-                <option value="economy">Low bandwidth · 480p</option>
-              </select>
-              <wa-button-group label="Camera layout" id="layouts"
-                ><wa-button size="s" data-layout="auto" aria-pressed="true"
-                  >Auto</wa-button
-                ><wa-button
-                  size="s"
-                  data-layout="side"
-                  aria-pressed="false"
-                  title="Side-by-side cameras"
-                  >Split</wa-button
-                ><wa-button
-                  size="s"
-                  data-layout="stack"
-                  aria-pressed="false"
-                  title="Stack cameras vertically"
-                  >Stack</wa-button
-                ><wa-button
-                  size="s"
-                  data-layout="focus"
-                  aria-pressed="false"
-                  title="Focus on the selected camera"
-                  >Focus</wa-button
-                ></wa-button-group
-              >
-              <wa-button id="fullscreen" size="s" title="Fullscreen viewer"
-                >Fullscreen</wa-button
-              >
-            </div>
-          </div>
-          <div class="player-card">
-            <div class="player-top">
-              <div class="camera-title">
-                <span class="camera-dot"></span
-                ><strong id="camera-name">Select a camera</strong>
-              </div>
-              <div class="viewer-tools">
-                <span id="selected-count" class="muted small">1 / 12</span
-                ><span id="clip-clock">—</span>
-              </div>
-            </div>
+          <div class="stage">
             <div id="media-grid" class="media-grid" data-layout="auto"></div>
-            <div class="player-controls">
-              <div class="transport">
-                <wa-button
-                  id="previous"
-                  size="s"
-                  title="Previous recording"
-                  aria-label="Previous recording"
-                  >Prev</wa-button
-                ><wa-button id="back" size="s" aria-label="Back ten seconds"
-                  >−10s</wa-button
-                ><wa-button
-                  id="play"
-                  size="s"
-                  class="primary"
-                  aria-label="Play all cameras"
-                  >Play</wa-button
-                ><wa-button
-                  id="forward"
-                  size="s"
-                  aria-label="Forward ten seconds"
-                  >+10s</wa-button
-                ><wa-button
-                  id="next"
-                  size="s"
-                  title="Next recording"
-                  aria-label="Next recording"
-                  >Next</wa-button
-                >
-              </div>
-              <div class="play-options">
-                <label class="sr-only" for="speed">Playback speed</label
-                ><select id="speed">
-                  <option value="0.5">0.5×</option>
-                  <option value="1" selected>1×</option>
-                  <option value="1.5">1.5×</option>
-                  <option value="2">2×</option>
-                  <option value="4">4×</option></select
-                ><label class="sr-only" for="audio-camera">Audio</label
-                ><select id="audio-camera" title="Audio source">
-                  <option value="muted">Muted</option></select
-                ><label class="sr-only" for="volume">Shared volume</label
-                ><input
-                  id="volume"
-                  aria-label="Shared volume"
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value="0.7"
-                /><a
-                  id="download"
-                  class="button"
-                  aria-disabled="true"
-                  title="Download original recording"
-                  >Download</a
-                >
-              </div>
+            <div
+              id="stage-status"
+              class="stage-status"
+              role="status"
+              hidden
+            ></div>
+            <div id="notice" class="notice" role="status" hidden>
+              <span id="notice-text"></span
+              ><wa-button id="jump" hidden>Next recording</wa-button
+              ><wa-button id="dismiss-notice">Dismiss message</wa-button>
+            </div>
+            <div id="preparation" class="preparation" hidden></div>
+          </div>
+          <div class="player-controls">
+            <div class="transport">
+              <wa-button id="previous">Previous recording</wa-button
+              ><wa-button id="back">Back ten seconds</wa-button
+              ><wa-button id="play" class="primary">Play all cameras</wa-button
+              ><wa-button id="forward">Forward ten seconds</wa-button
+              ><wa-button id="next">Next recording</wa-button>
+            </div>
+            <div class="clock-status">
+              <strong id="clip-clock">—</strong
+              ><span id="playback-state" role="status">Paused</span
+              ><span id="playback-hint" class="follow-delay"></span>
+            </div>
+            <div class="play-options">
+              <label class="sr-only" for="speed">Playback speed</label
+              ><select id="speed">
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option></select
+              ><label class="sr-only" for="audio-camera">Audio source</label
+              ><select id="audio-camera" title="Audio source">
+                <option value="muted">Muted</option></select
+              ><wa-button id="volume-button">Shared volume</wa-button
+              ><label class="sr-only" for="quality">Playback quality</label
+              ><select id="quality" title="Playback quality">
+                <option value="original">Original</option>
+                <option value="economy">480p · Low bandwidth</option></select
+              ><a id="download" class="button" aria-disabled="true"
+                >Download original clip</a
+              ><wa-button id="fullscreen">Fullscreen viewer</wa-button>
             </div>
           </div>
-          <div class="playback-info">
-            <span id="playback-state" role="status">Paused</span
-            ><span id="playback-hint">One timeline · all cameras</span>
-          </div>
-          <div id="notice" class="notice" role="status" hidden>
-            <span id="notice-text"></span
-            ><wa-button id="jump" size="s" hidden>Next recording</wa-button>
-          </div>
-          <div class="timeline-card">
+          <div class="timeline-dock">
             <div class="timeline-heading">
-              <div>
-                <strong>Timeline</strong
-                ><span id="coverage" class="muted small"
-                  >Loading recordings…</span
-                >
+              <div class="timeline-focus">
+                <span class="focus-dot"></span
+                ><strong id="camera-name">Select a camera</strong
+                ><span id="coverage" class="muted"></span>
               </div>
               <div class="timeline-nav">
-                <wa-button
-                  id="pan-back"
-                  size="s"
-                  aria-label="Earlier on timeline"
-                  >Earlier</wa-button
+                <wa-button id="pan-back">Earlier on timeline</wa-button
                 ><label class="sr-only" for="zoom">Timeline range</label
                 ><select id="zoom">
-                  <option value="0">Full day</option>
+                  <option value="300">5 min</option>
+                  <option value="900" selected>15 min</option>
+                  <option value="3600">1 hour</option>
                   <option value="21600">6 hours</option>
-                  <option value="7200">2 hours</option>
-                  <option value="1800">30 min</option>
-                  <option value="600" selected>10 min</option></select
-                ><wa-button
-                  id="pan-next"
-                  size="s"
-                  aria-label="Later on timeline"
-                  >Later</wa-button
-                >
+                  <option value="0">Full day</option></select
+                ><wa-button id="pan-next">Later on timeline</wa-button
+                ><wa-button id="expand-lanes" aria-pressed="false"
+                  >Show individual camera lanes</wa-button
+                ><wa-button id="recordings-button">Recordings</wa-button>
               </div>
             </div>
-            <canvas
-              id="timeline"
-              height="116"
-              aria-label="Recording timeline. Use the time slider below to seek."
-            ></canvas
-            ><label class="sr-only" for="scrub">Seek to time</label
-            ><input
-              id="scrub"
-              type="range"
-              step="1"
-              min="0"
-              max="86400"
-              value="0"
-            />
+            <div class="timeline-surface">
+              <canvas id="timeline" height="64" aria-hidden="true"></canvas
+              ><label class="sr-only" for="scrub"
+                >Recording timeline. Arrow keys seek one second; Page Up and
+                Page Down seek one minute.</label
+              ><input
+                id="scrub"
+                type="range"
+                step="1"
+                min="0"
+                max="86400"
+                value="0"
+              /><output id="timeline-tooltip" hidden></output>
+            </div>
             <div class="legend">
-              <span><i class="available"></i>Focused</span
+              <span>Focused</span
               ><span id="comparison-legend" hidden
-                ><i class="comparison"></i>Other cameras</span
-              ><span><i class="gap"></i>No footage</span
-              ><span id="timeline-position">—</span
-              ><strong id="selected-time">—</strong>
+                >Other cameras · coverage density</span
+              ><span class="muted">Hatched = no recording</span
+              ><span id="timeline-position"></span
+              ><span id="selected-time" class="sr-only"></span>
             </div>
           </div>
-          <details class="recordings-drawer">
-            <summary>
-              Recordings <span id="clip-count" class="muted small"></span>
-            </summary>
-            <div class="clips-heading">
-              <span class="muted small"
-                >Download original clips for the selected camera</span
-              ><wa-button id="refresh" size="s">Refresh recordings</wa-button>
-            </div>
-            <div id="clip-list" class="clip-list"></div>
-          </details>
         </section>
       </main>
     </div>
-    <wa-dialog id="preset-dialog" label="Save view">
-      <p>
-        Remember these cameras, their order, layout and playback quality in this
-        browser. Saving an existing name replaces that view.
+    <wa-dialog id="volume-dialog" label="Shared volume"
+      ><label class="sr-only" for="volume">Shared volume</label
+      ><input
+        id="volume"
+        aria-label="Shared volume"
+        type="range"
+        min="0"
+        max="1"
+        step="0.05"
+        value="0.7"
+      />
+      <p class="muted">
+        Volume applies to the selected audio camera.
+      </p></wa-dialog
+    >
+    <wa-dialog id="views-dialog" label="Saved views"
+      ><p class="muted">
+        Camera groups, layout and quality. Saved in this browser.
+      </p>
+      <label for="presets">Saved view</label
+      ><select id="presets"></select>
+      <div class="dialog-actions">
+        <wa-button id="load-preset" class="primary" disabled
+          >Open view</wa-button
+        >
+        <wa-button id="save-preset">Save current view</wa-button
+        ><wa-button id="delete-preset">Remove selected view</wa-button>
+      </div></wa-dialog
+    >
+    <wa-dialog id="preset-dialog" label="Save view"
+      ><p class="muted">
+        Remember the selected cameras, focused camera, layout and quality. An
+        existing name updates that view.
       </p>
       <label for="preset-name">View name</label
-      ><input id="preset-name" maxlength="60" autocomplete="off" />
-      <wa-button id="confirm-preset" slot="footer">Save view</wa-button>
-    </wa-dialog>
-    <wa-dialog id="health-dialog" label="Archive health"
-      ><p class="muted">
-        Recording delivery and server health are separate from the Reolink app
-        connection.
-      </p>
-      <div id="health-details"></div>
-      <wa-button id="test-alert">Send a test notification</wa-button>
-      <p id="alert-result" role="status"></p>
+      ><input id="preset-name" maxlength="60" autocomplete="off" /><wa-button
+        id="confirm-preset"
+        slot="footer"
+        class="primary"
+        >Save view</wa-button
+      ></wa-dialog
+    >
+    <wa-dialog id="recordings-dialog" class="drawer" label="Recordings"
+      ><div class="drawer-intro">
+        <span id="clip-count"></span
+        ><wa-button id="refresh">Refresh recordings</wa-button>
+      </div>
+      <p class="muted" id="recordings-camera"></p>
+      <div id="clip-list" class="clip-list"></div
+    ></wa-dialog>
+    <wa-dialog id="health-dialog" class="drawer" label="Health & storage"
+      ><div id="health-details"></div>
+      <section class="health-section">
+        <h3>Shared storage</h3>
+        <strong id="storage-value">—</strong
+        ><progress
+          id="storage-meter"
+          max="100"
+          value="0"
+          aria-label="Storage used"
+        ></progress>
+        <p id="storage-detail" class="muted"></p>
+      </section>
+      <section class="health-section">
+        <h3>Monitoring & alerts</h3>
+        <div id="monitoring-details"></div>
+        <wa-button id="test-alert">Send a test notification</wa-button>
+        <p id="alert-result" role="status"></p>
+      </section>
       <wa-button id="close-health" slot="footer">Close</wa-button></wa-dialog
     >
   </body>

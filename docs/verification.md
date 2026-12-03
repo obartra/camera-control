@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-42 Python tests pass locally (Python 3.15), plus twelve JavaScript player/follower tests and JavaScript syntax validation. CI also runs Python 3.12 and 3.13, installs FFmpeg, runs the player suite and verifies reproducible bundled assets.
+42 Python tests pass locally (Python 3.15), plus sixteen JavaScript player/follower/view-model tests and JavaScript syntax validation. CI also runs Python 3.12 and 3.13, installs FFmpeg, runs the player suite and verifies reproducible bundled assets.
 
 Coverage includes authentication/Origin/Host, session revocation, scoped storage and range reads, DST/day boundaries, bounded MP4 parsing, fragmented MP4 timing, parser-upgrade reindexing (including partial scans), restart-safe index scans, health/alert deduplication, real FFmpeg HLS preparation, file discontinuities, per-camera gaps, cache reuse/pins/limits, expired or replaced originals, economy conversion dimensions/frame rate, shared-clock drift mapping, buffering both players together and one selected audio source.
 
@@ -23,6 +23,15 @@ Verified in the in-app Chromium browser at 1280×800, 390×844 and 320×740:
 - Browser warning/error logs were empty during the checked playback flow. Throttling and viewport overrides were removed after testing.
 
 Screenshots are local handoff artifacts containing generated footage only. They are not evidence of a deployed production website. No private home video was displayed or saved as a fixture.
+
+## Workspace redesign checks
+
+- At 1280×800 the video stage occupies 588 pixels (73.5% of viewport height). Mobile controls and timeline fit in 390×844 and 320×740 viewports without horizontal document overflow.
+- Switching focus with twelve paused streams retained every media URL and playback position. The desktop filmstrip scrolls vertically; the mobile filmstrip scrolls horizontally below the full-frame primary image.
+- Saved views can be selected independently, explicitly opened, or removed; a twelve-camera preset restored the grid after a reload.
+- Direct 24-hour entry, keyboard timeline seeking, an empty day, shared mobile volume, recordings drawer and structured health drawer were checked. Unconfigured notification tests remain disabled.
+- Follow latest reaches one shared waiting notice at the upload edge; repeated per-camera wait messages are hidden from both the visual interface and accessibility tree.
+- New unit tests cover distinct-camera coverage density, layout bounds, 24-hour parsing and focus changes that retain player state.
 
 ## Actual file metadata inspection
 

@@ -23,6 +23,11 @@ import {
   Grid2X2,
   BookmarkPlus,
   Trash2,
+  PanelLeft,
+  ListVideo,
+  X,
+  List,
+  Volume2,
 } from "lucide";
 const icons = {
   Play,
@@ -48,6 +53,11 @@ const icons = {
   Grid2X2,
   BookmarkPlus,
   Trash2,
+  PanelLeft,
+  ListVideo,
+  X,
+  List,
+  Volume2,
 };
 export function setIcon(element, name, label, badge = "") {
   if (element.dataset.iconState === `${name}:${label}`) return;
@@ -77,7 +87,11 @@ export function setIcon(element, name, label, badge = "") {
 export function initializeIcons() {
   const controls = {
     "select-all": ["PanelsTopLeft", "Select all cameras (up to 12)"],
-    "follow-latest": ["Radio", "Follow latest uploads"],
+    "volume-button": ["Volume2", "Shared volume"],
+    "rail-toggle": ["PanelLeft", "Toggle camera rail"],
+    "views-button": ["BookmarkPlus", "Saved views"],
+    "dismiss-notice": ["X", "Dismiss message"],
+    "expand-lanes": ["List", "Show individual camera lanes"],
     previous: ["SkipBack", "Previous recording"],
     back: ["RotateCcw", "Back ten seconds", "10"],
     play: ["Play", "Play all cameras"],

@@ -37,6 +37,17 @@ export class ArchivePlayer {
     });
     this.applyAudio();
   }
+  reorder(ids) {
+    if (
+      ids.length !== this.panes.length ||
+      new Set(ids).size !== ids.length ||
+      ids.some((id) => !this.panes.some((p) => p.cid === id))
+    )
+      return false;
+    this.panes = ids.map((id) => this.panes.find((p) => p.cid === id));
+    this.ids = [...ids];
+    return true;
+  }
   release(p) {
     p.hls?.destroy();
     p.hls = null;

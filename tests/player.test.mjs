@@ -325,3 +325,68 @@ test("a slow twelfth camera holds the shared clock and only one selected source 
     [ids[11]],
   );
 });
+
+test("changing focus reorders existing panes without releasing media or changing time", () => {
+  const { player, panes } = fixture();
+  player.time = 106;
+  player.playing = true;
+  player.audio = "one";
+  const originalWindow = player.window;
+  const originalPanes = [...panes];
+  player.release = () => {
+    throw new Error("Focus must not release streams");
+  };
+  assert.equal(player.reorder(["two", "one"]), true);
+  assert.equal(player.panes[0], originalPanes[1]);
+  assert.equal(player.panes[1], originalPanes[0]);
+  assert.equal(player.window, originalWindow);
+  assert.equal(player.time, 106);
+  assert.equal(player.playing, true);
+  assert.equal(player.audio, "one");
+  assert.equal(player.reorder(["one", "missing"]), false);
+  assert.deepEqual(player.ids, ["two", "one"]);
+});
+const { coverageBands, gridColumns, normalizeTime } = await import(
+  "../camera_control/static/view-model.js"
+);
+test("coverage density counts cameras once across overlapping clips and exact boundaries", () => {
+  const map = new Map([
+    [
+      "a",
+      {
+        clips: [
+          { start: 0, end: 10 },
+          { start: 5, end: 15 },
+        ],
+      },
+    ],
+    ["b", { clips: [{ start: 10, end: 20 }] }],
+  ]);
+  assert.deepEqual(coverageBands(["a", "b"], map, 0, 25), [
+    { start: 0, end: 10, count: 1 },
+    { start: 10, end: 15, count: 2 },
+    { start: 15, end: 20, count: 1 },
+    { start: 20, end: 25, count: 0 },
+  ]);
+  assert.deepEqual(coverageBands(["a"], map, 7, 12), [
+    { start: 7, end: 12, count: 1 },
+  ]);
+});
+test("grid geometry remains bounded for one to twelve feeds on desktop and mobile", () => {
+  for (const n of [1, 2, 4, 9, 12])
+    for (const [w, h] of [
+      [1100, 588],
+      [390, 547],
+    ]) {
+      const cols = gridColumns(n, w, h);
+      assert.ok(cols >= 1 && cols <= Math.min(n, 4));
+    }
+  assert.equal(gridColumns(12, 1100, 588), 4);
+  assert.equal(gridColumns(12, 390, 547), 2);
+});
+test("direct time entry uses unambiguous 24-hour input and rejects invalid values", () => {
+  assert.equal(normalizeTime("9:30"), "09:30:00");
+  assert.equal(normalizeTime("23:59:59"), "23:59:59");
+  for (const text of ["24:00:00", "12:60", "10:00 AM", "00:01:60", "abc"])
+    assert.equal(normalizeTime(text), null);
+});
