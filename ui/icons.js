@@ -19,6 +19,10 @@ import {
   PanelsTopLeft,
   Download,
   Camera,
+  Radio,
+  Grid2X2,
+  BookmarkPlus,
+  Trash2,
 } from "lucide";
 const icons = {
   Play,
@@ -40,6 +44,10 @@ const icons = {
   PanelsTopLeft,
   Download,
   Camera,
+  Radio,
+  Grid2X2,
+  BookmarkPlus,
+  Trash2,
 };
 export function setIcon(element, name, label, badge = "") {
   if (element.dataset.iconState === `${name}:${label}`) return;
@@ -68,6 +76,8 @@ export function setIcon(element, name, label, badge = "") {
 }
 export function initializeIcons() {
   const controls = {
+    "select-all": ["PanelsTopLeft", "Select all cameras (up to 12)"],
+    "follow-latest": ["Radio", "Follow latest uploads"],
     previous: ["SkipBack", "Previous recording"],
     back: ["RotateCcw", "Back ten seconds", "10"],
     play: ["Play", "Play all cameras"],
@@ -79,15 +89,17 @@ export function initializeIcons() {
     fullscreen: ["Maximize", "Fullscreen viewer"],
     logout: ["LogOut", "Sign out"],
     refresh: ["RefreshCw", "Refresh recordings"],
-    download: ["Download", "Download original recording"],
+    download: ["Download", "Download current clip (original file)"],
     "pan-back": ["ChevronLeft", "Earlier on timeline"],
     "pan-next": ["ChevronRight", "Later on timeline"],
-    "sync-toggle": ["PanelsTopLeft", "Compare cameras"],
+    "save-preset": ["BookmarkPlus", "Save view in this browser"],
+    "delete-preset": ["Trash2", "Remove selected saved view"],
     "health-button": ["Activity", "Archive health"],
   };
   for (const [id, args] of Object.entries(controls))
     setIcon(document.getElementById(id), ...args);
   for (const [layout, icon, label] of [
+    ["auto", "Grid2X2", "Automatic camera grid"],
     ["side", "Columns2", "Side-by-side cameras"],
     ["stack", "Rows2", "Stack cameras vertically"],
     ["focus", "PictureInPicture2", "Focus on the selected camera"],

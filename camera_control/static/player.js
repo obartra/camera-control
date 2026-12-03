@@ -26,6 +26,8 @@ export class ArchivePlayer {
     this.lastTick = performance.now();
     this.timer = setInterval(() => this.tick(), 100);
     this.waiting = false;
+    this.follow = false;
+    this.edgeWaiting = false;
   }
   configure(ids, end) {
     this.ids = ids;
@@ -57,6 +59,7 @@ export class ArchivePlayer {
     this.prefetching = false;
     this.preparing = false;
     this.waiting = false;
+    this.edgeWaiting = false;
     this.bufferSince = null;
     this.slowNotified = false;
     this.playing = false;
@@ -66,6 +69,7 @@ export class ArchivePlayer {
     this.api(`/api/playback/${id}`, { method: "DELETE" }).catch(() => {});
   }
   async prepare(start, replace, signal) {
+    const knownEnd = this.end;
     let session;
     try {
       session = await this.api("/api/playback", {
@@ -95,6 +99,9 @@ export class ArchivePlayer {
       }
       if (session.state !== "ready")
         throw new Error(session.error || "preparation_failed");
+      // A follow playlist ends at the index edge known when it was requested.
+      // Later uploads can be prefetched as the next window without interrupting it.
+      if (this.follow) session.end = Math.min(session.end, knownEnd);
       session.received = performance.now();
       return session;
     } catch (err) {
@@ -105,7 +112,7 @@ export class ArchivePlayer {
   async seek(time, play = this.playing) {
     const target = Math.max(0, time);
     // Seeking an empty time must not silently jump back to the last recording.
-    play = play && target < this.end;
+    play = play && (this.follow || target < this.end);
     this.time = target;
     this.playing = play;
     this.lastTick = performance.now();
@@ -166,6 +173,7 @@ export class ArchivePlayer {
       return this.seek(this.time, true);
     }
     this.playing = value;
+    this.edgeWaiting = false;
     this.lastTick = performance.now();
     this.sync();
     this.emit();
@@ -203,10 +211,13 @@ export class ArchivePlayer {
       const hls = (p.hls = new globalThis.Hls({
         enableWorker: false,
         startPosition: position,
-        maxBufferLength: 20,
-        maxMaxBufferLength: 30,
-        backBufferLength: 10,
-        maxBufferSize: 16000000,
+        maxBufferLength: this.ids.length > 4 ? 8 : 20,
+        maxMaxBufferLength: this.ids.length > 4 ? 12 : 30,
+        backBufferLength: this.ids.length > 4 ? 2 : 10,
+        maxBufferSize: Math.min(
+          16000000,
+          Math.floor(96000000 / this.ids.length),
+        ),
       }));
       hls.on(globalThis.Hls.Events.ERROR, (_, detail) => {
         if (detail.fatal && p.hls === hls) fail();
@@ -257,7 +268,7 @@ export class ArchivePlayer {
         this.message(
           this.quality === "original"
             ? "Connection is slow. Try Low bandwidth (480p), or a single-camera view."
-            : "Still buffering. Playback will resume together when both cameras are ready.",
+            : "Still buffering. Playback will resume together when all selected cameras are ready.",
         );
       }
     } else this.bufferSince = null;
@@ -269,6 +280,7 @@ export class ArchivePlayer {
             .catch((err) => {
               if (err.name === "NotAllowedError") {
                 this.playing = false;
+                this.autoplayBlocked = true;
                 this.message(
                   "Your browser paused playback. Press Play, or select Muted audio.",
                 );
@@ -313,6 +325,18 @@ export class ArchivePlayer {
     if (!this.window || this.preparing) return;
     if (this.playing && !this.waiting) this.time += elapsed * this.speed;
     if (this.time >= this.end) {
+      if (this.follow) {
+        this.time = this.end;
+        this.edgeWaiting = true;
+        this.panes
+          .filter((p) => p.cid)
+          .forEach((p) => {
+            p.video.pause();
+            this.overlay(p, "Waiting for the next upload…");
+          });
+        this.emit();
+        return;
+      }
       this.playing = false;
       this.message("End of available recordings.");
     } else if (this.time >= this.window.end) {
@@ -348,6 +372,7 @@ export class ArchivePlayer {
       time: this.time,
       playing: this.playing,
       waiting: this.waiting || this.preparing,
+      edgeWaiting: this.edgeWaiting,
     });
   }
 }

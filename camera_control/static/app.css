@@ -1114,3 +1114,89 @@ wa-button.icon-button::part(label) {
     min-height: 40px;
   }
 }
+
+.clip-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.clip-item > .icon-button {
+  margin-right: 6px;
+}
+
+/* Selected-camera workspace: one clock, responsive tiles, no fixed pair. */
+.media-grid {
+  grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr));
+}
+.tile-label {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 3;
+  max-width: calc(100% - 10px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid #3b4b5e;
+  border-radius: 4px;
+  background: #111b29de;
+  padding: 3px 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.media-grid.focus-grid {
+  grid-template-columns: repeat(var(--focus-columns), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--focus-rows), minmax(0, 1fr));
+}
+.media-grid.focus-grid > :first-child {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+#presets {
+  max-width: 150px;
+  font-size: 12px;
+}
+#preset-name {
+  width: 100%;
+  margin-top: 8px;
+}
+.camera-choice::part(button) {
+  min-height: 43px;
+  padding: 6px 8px;
+}
+.camera-choice::part(label) {
+  gap: 2px;
+}
+.sidebar-help {
+  line-height: 1.4;
+}
+@media (max-width: 650px) {
+  #cameras {
+    width: max-content;
+  }
+  .camera-choice {
+    flex: none;
+    min-width: 100px;
+  }
+  .media-grid.many {
+    min-height: 480px;
+  }
+  .player-card:has(.media-grid.many) {
+    height: auto;
+    min-height: 620px;
+  }
+  .media-grid.focus-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: minmax(100px, 1fr);
+  }
+  .media-grid.focus-grid > :first-child {
+    grid-column: span 2;
+    grid-row: span 2;
+  }
+  #presets {
+    max-width: 130px;
+  }
+}

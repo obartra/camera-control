@@ -21,12 +21,16 @@ Open http://127.0.0.1:8091 and sign in with **demo / demo-camera-viewer**. The d
 
 To regenerate, use a fresh directory, e.g. `python scripts/generate_demo.py --directory var-next`, then `DATA_DIR=var-next camera-control serve`. The script refuses to overwrite an existing database.
 
+For twelve generated cameras: `python scripts/generate_demo.py --directory var-twelve --cameras 12`, then `DATA_DIR=var-twelve CAMERAS_FILE=var-twelve/cameras.json camera-control serve`. Extra cameras are generated examples only.
+
 ## What works
 
 - Authenticated metadata, streaming and original downloads; durable, revocable sessions.
 - Camera/date selection, timezone labels, playback speed, ±10-second seek, next/previous clip, keyboard/touch timeline seeking, zoom and pan.
-- Synchronized comparison of two cameras with a shared UTC clock, play/pause, speed and volume; choose one audio source. Split, stacked and focus layouts use compact Web Awesome controls and Lucide icons.
-- The backend stitches adjacent files into authenticated HLS playlists. Genuine gaps are shown per camera while the shared clock and any available camera continue. Buffering a covered camera pauses both streams together.
+- Synchronized playback of up to twelve cameras with a shared UTC clock, play/pause, speed and volume; choose one audio source. Automatic grids, two-column, stacked and focus layouts use compact Web Awesome controls and Lucide icons.
+- Saved views remember camera selection/order, focused camera, layout and quality in this browser, scoped to the signed-in username (up to 20 presets). They do not sync across devices.
+- Follow latest uploads: keep the browser playing as new completed recordings arrive, wait at the archive edge and resume automatically. The view shows its delay; no direct camera connection is needed.
+- The backend stitches adjacent files into authenticated HLS playlists. Genuine gaps are shown per camera while the shared clock and any available camera continue. Buffering a covered camera pauses all selected streams together.
 - UTC timeline calculations with 23/25-hour local days; ambiguous filename timestamps are labeled or withheld rather than invented.
 - Read-only B2 adapter, restart-safe paginated indexing, bounded MP4 header reads, and missing-object reconciliation.
 - HTTP single-range and suffix-range playback; missing clips return 410, changed clips 409, transient storage failures 503.

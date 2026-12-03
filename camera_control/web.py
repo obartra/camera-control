@@ -1,4 +1,6 @@
 import re
+import hashlib
+import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -197,6 +199,39 @@ def create_app(settings=None, store=None):
         result = timeline(rows, start, end, time.time())
         result.update(timezone=tz, mode=camera.get("mode", "continuous"))
         return jsonify(result)
+
+    @app.get("/api/follow")
+    def follow():
+        ids = request.args.get("cameras", "").split(",")
+        if (
+            not 1 <= len(ids) <= 12
+            or len(set(ids)) != len(ids)
+            or any(not get_camera(cid) for cid in ids)
+        ):
+            return jsonify(error="invalid_cameras"), 400
+        rows = []
+        with connect(settings) as con:
+            for cid in ids:
+                rows.extend(
+                    dict(r)
+                    for r in con.execute(
+                        "SELECT id,camera_id,start,end,duration,etag FROM recordings WHERE camera_id=? AND status='ready' AND start<=? ORDER BY end DESC,id DESC LIMIT 32",
+                        (cid, time.time()),
+                    )
+                )
+        revision = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+        if not rows:
+            return jsonify(start=None, end=None, revision=revision)
+        end = min(time.time(), max(r["end"] for r in rows))
+        # Keep about one upload interval plus indexing headroom in reserve.
+        recent = [r for r in rows if r["end"] >= end - 600]
+        buffer = min(600, max(30, max(r["duration"] for r in recent) + 90))
+        target = end - buffer
+        covering = [r for r in rows if r["start"] <= target < r["end"]]
+        start = (
+            target if covering else min(r["start"] for r in rows if r["end"] > target)
+        )
+        return jsonify(start=start, end=end, revision=revision)
 
     @app.get("/api/cameras/<cid>/moment")
     def moment(cid):

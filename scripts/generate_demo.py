@@ -22,6 +22,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--date", default=date.today().isoformat())
     p.add_argument("--directory", default="var")
+    p.add_argument("--cameras", type=int, default=2, choices=range(1, 13))
     args = p.parse_args()
     if os.environ.get("STORAGE_BACKEND", "local") != "local":
         p.error("Demo generation requires local storage")
@@ -32,6 +33,15 @@ def main():
         p.error("Choose a fresh demo directory to avoid replacing existing data")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     cameras = json.loads(Path("config/cameras.example.json").read_text())
+    cameras = cameras[: args.cameras]
+    for n in range(3, args.cameras + 1):
+        cid = f"demo{n:02d}"
+        cameras.append(
+            cameras[0]
+            | {"id": cid, "name": f"Sample camera {n:02d}", "prefix": f"camera/{cid}/"}
+        )
+    registry = root / "cameras.json"
+    registry.write_text(json.dumps(cameras, indent=2))
     settings = Settings(data_dir=root, cameras=cameras).validate()
     initialize(settings)
     # Camera-like diagram with moving test pattern: deliberately recognizable as synthetic.
@@ -110,9 +120,7 @@ def main():
         now=max(datetime.now().timestamp(), base.timestamp() + 3600),
     )
     print(f"Generated local sample archive in {root}. Login: demo / demo-camera-viewer")
-    print(
-        "Run: camera-control serve  (DATA_DIR must match if using a custom directory)"
-    )
+    print(f"Run: DATA_DIR={root} CAMERAS_FILE={registry} camera-control serve")
 
 
 if __name__ == "__main__":

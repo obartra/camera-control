@@ -292,3 +292,73 @@ def test_fragmented_camera_file_duration_and_remux(settings, archive, tmp_path):
         ] == pytest.approx(10)
     finally:
         manager.close()
+
+
+def test_twelve_camera_windows_trim_cache_and_keep_non_keyframe_seeks(
+    settings, archive, tmp_path
+):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg required")
+    store, add = archive
+    settings.cameras.extend(
+        [
+            settings.cameras[0] | {"id": f"demo{i}", "prefix": f"camera/demo{i}/"}
+            for i in range(3, 13)
+        ]
+    )
+    store.prefixes = tuple(c["prefix"] for c in settings.cameras)
+    sample = tmp_path / "long-generated.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x90:rate=12",
+            "-t",
+            "80",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "1",
+            "-g",
+            "48",
+            "-pix_fmt",
+            "yuv420p",
+            str(sample),
+        ],
+        check=True,
+    )
+    ids = [c["id"] for c in settings.cameras]
+    for cid in ids:
+        add(f"camera/{cid}/Sample_00_20261203100000.mp4", payload=sample.read_bytes())
+    run_index(settings, store, 1796324400)
+    manager = Playback(settings, store)
+    try:
+        with pytest.raises(ValueError):
+            manager.create(ids + ["extra"], 1796310003)
+        first = wait(manager, manager.create(ids, 1796310003)["id"])
+        assert first["state"] == "ready", first
+        assert first["end"] - first["start"] == 30
+        assert len(first["cameras"]) == 12
+        for runs in first["cameras"].values():
+            assert len(runs) == 1
+            assert runs[0]["start"] == 1796310000
+            assert runs[0]["end"] == 1796310036
+            assert runs[0]["parts"][0]["media_start"] == 0
+        second = wait(manager, manager.create(ids, first["end"], replace=False)["id"])
+        assert second["state"] == "ready", second
+        for runs in second["cameras"].values():
+            assert runs[0]["start"] == 1796310032
+            assert 1796310063 <= runs[0]["end"] <= 1796310067
+        # Each session caches only overlapping keyframe-aligned segments, not 80 seconds per camera.
+        for directory in manager.root.iterdir():
+            assert len(list(directory.glob("*.ts"))) <= 9
+        store.read = lambda *a, **k: (_ for _ in ()).throw(AssertionError("Cache miss"))
+        cached = wait(manager, manager.create(ids, 1796310033)["id"])
+        assert cached["state"] == "ready"
+    finally:
+        manager.close()

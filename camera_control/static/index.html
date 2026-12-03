@@ -53,11 +53,12 @@
       <main class="workspace">
         <aside class="camera-sidebar">
           <div class="section-label">
-            CAMERAS <span id="camera-count"></span>
+            CAMERAS <span id="camera-count"></span
+            ><wa-button id="select-all" size="s">Select all cameras</wa-button>
           </div>
-          <div id="cameras" role="group" aria-label="Select camera"></div>
+          <div id="cameras" role="group" aria-label="Select cameras"></div>
           <div class="sidebar-help">
-            Select a camera, then enable Sync to compare the same moment.
+            Toggle up to 12 cameras. Click a video’s label to focus it.
           </div>
           <div class="storage-card">
             <span class="section-label">SHARED STORAGE</span
@@ -86,16 +87,30 @@
               ><span id="timezone" class="muted small"></span>
             </div>
             <div class="view-options">
+              <label class="sr-only" for="presets">Saved views</label
+              ><select
+                id="presets"
+                title="Views saved in this browser"
+              ></select>
+              <wa-button id="save-preset" size="s">Save view</wa-button
+              ><wa-button id="delete-preset" size="s"
+                >Remove saved view</wa-button
+              >
+              <wa-button id="follow-latest" size="s" aria-pressed="false"
+                >Follow latest uploads</wa-button
+              >
               <label class="sr-only" for="quality">Playback quality</label
               ><select id="quality" title="Playback quality">
                 <option value="original">Original quality</option>
                 <option value="economy">Low bandwidth · 480p</option>
               </select>
               <wa-button-group label="Camera layout" id="layouts"
+                ><wa-button size="s" data-layout="auto" aria-pressed="true"
+                  >Auto</wa-button
                 ><wa-button
                   size="s"
                   data-layout="side"
-                  aria-pressed="true"
+                  aria-pressed="false"
                   title="Side-by-side cameras"
                   >Split</wa-button
                 ><wa-button
@@ -124,35 +139,11 @@
                 ><strong id="camera-name">Select a camera</strong>
               </div>
               <div class="viewer-tools">
-                <wa-button id="sync-toggle" size="s" aria-pressed="false"
-                  >Sync cameras</wa-button
+                <span id="selected-count" class="muted small">1 / 12</span
                 ><span id="clip-clock">—</span>
               </div>
             </div>
-            <div id="media-grid" class="media-grid" data-layout="side">
-              <div class="video-wrap">
-                <video id="video" playsinline preload="metadata"></video>
-                <div id="player-placeholder" class="placeholder">
-                  Choose a moment on the timeline.
-                </div>
-              </div>
-              <div id="sync-panel" class="sync-panel" hidden>
-                <div class="sync-caption">
-                  <label class="sr-only" for="sync-camera">Compare with</label
-                  ><select id="sync-camera"></select>
-                </div>
-                <video
-                  id="sync-video"
-                  playsinline
-                  muted
-                  preload="metadata"
-                ></video>
-                <div id="sync-empty" class="sync-empty">
-                  Select a time to compare.
-                </div>
-                <p id="sync-status" class="sync-status">Shared timeline</p>
-              </div>
-            </div>
+            <div id="media-grid" class="media-grid" data-layout="auto"></div>
             <div class="player-controls">
               <div class="transport">
                 <wa-button
@@ -214,7 +205,7 @@
           </div>
           <div class="playback-info">
             <span id="playback-state" role="status">Paused</span
-            ><span>One timeline · all cameras</span>
+            ><span id="playback-hint">One timeline · all cameras</span>
           </div>
           <div id="notice" class="notice" role="status" hidden>
             <span id="notice-text"></span
@@ -264,9 +255,9 @@
               value="0"
             />
             <div class="legend">
-              <span><i class="available"></i>Selected</span
+              <span><i class="available"></i>Focused</span
               ><span id="comparison-legend" hidden
-                ><i class="comparison"></i>Comparison</span
+                ><i class="comparison"></i>Other cameras</span
               ><span><i class="gap"></i>No footage</span
               ><span id="timeline-position">—</span
               ><strong id="selected-time">—</strong>
@@ -278,7 +269,7 @@
             </summary>
             <div class="clips-heading">
               <span class="muted small"
-                >Original files for the selected camera</span
+                >Download original clips for the selected camera</span
               ><wa-button id="refresh" size="s">Refresh recordings</wa-button>
             </div>
             <div id="clip-list" class="clip-list"></div>
@@ -286,6 +277,15 @@
         </section>
       </main>
     </div>
+    <wa-dialog id="preset-dialog" label="Save view">
+      <p>
+        Remember these cameras, their order, layout and playback quality in this
+        browser. Saving an existing name replaces that view.
+      </p>
+      <label for="preset-name">View name</label
+      ><input id="preset-name" maxlength="60" autocomplete="off" />
+      <wa-button id="confirm-preset" slot="footer">Save view</wa-button>
+    </wa-dialog>
     <wa-dialog id="health-dialog" label="Archive health"
       ><p class="muted">
         Recording delivery and server health are separate from the Reolink app

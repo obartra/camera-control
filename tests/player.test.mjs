@@ -135,3 +135,193 @@ test("seeking after the last recording preserves the requested empty time", asyn
   player.tick();
   assert.equal(player.time, 150);
 });
+
+test("follow mode waits at the archive edge without losing play intent", () => {
+  const { player, panes } = fixture();
+  player.follow = true;
+  player.end = 120;
+  player.time = 119.99;
+  player.playing = true;
+  player.lastTick -= 100;
+  player.tick();
+  assert.equal(player.time, 120);
+  assert.equal(player.playing, true);
+  assert.equal(player.edgeWaiting, true);
+  assert.ok(panes.every((p) => p.video.paused));
+  player.setPlaying(false);
+  player.tick();
+  assert.equal(player.playing, false);
+});
+
+const { FollowLatest } = await import("../camera_control/static/follow.js");
+function followFixture() {
+  let snapshot = { start: 100, end: 120, revision: "a" };
+  let failure = false;
+  const calls = [];
+  const player = {
+    time: 0,
+    end: 0,
+    panes: [],
+    playing: false,
+    edgeWaiting: false,
+    reset() {
+      this.window = null;
+      this.playing = false;
+      this.edgeWaiting = false;
+    },
+    async seek(time, play) {
+      calls.push([time, play]);
+      this.time = time;
+      this.playing = play;
+      this.window = { received: performance.now() };
+    },
+    async setPlaying(play) {
+      this.playing = play;
+    },
+    emit() {},
+  };
+  const follow = new FollowLatest({
+    player,
+    api: async () => {
+      if (failure) throw Error("offline");
+      return snapshot;
+    },
+    cameraIds: () => ["one"],
+    metadata: async () => {},
+    changed() {},
+    message() {},
+  });
+  return {
+    follow,
+    player,
+    calls,
+    setSnapshot(value) {
+      snapshot = value;
+    },
+    setFailure(value) {
+      failure = value;
+    },
+  };
+}
+test("new uploads rebuild the playlist and resume from the held UTC position", async () => {
+  const { follow, player, calls, setSnapshot } = followFixture();
+  try {
+    await follow.start();
+    assert.deepEqual(calls, [[100, true]]);
+    player.time = 120;
+    player.edgeWaiting = true;
+    await follow.poll();
+    assert.equal(calls.length, 1, "Unchanged state must not restart media");
+    setSnapshot({ start: 130, end: 140, revision: "b" });
+    await follow.poll();
+    assert.deepEqual(calls[1], [120, true], "Do not jump over unseen footage");
+    assert.equal(player.end, 140);
+  } finally {
+    follow.stop();
+  }
+});
+test("following respects explicit pause and retries connection failures automatically", async () => {
+  const { follow, player, calls, setSnapshot, setFailure } = followFixture();
+  try {
+    await follow.start();
+    follow.wanted = false;
+    player.playing = false;
+    player.time = 112;
+    setSnapshot({ start: 120, end: 150, revision: "b" });
+    await follow.poll();
+    assert.equal(calls.length, 1);
+    assert.equal(player.time, 112);
+    assert.equal(player.playing, false);
+    follow.wanted = true;
+    setFailure(true);
+    await follow.poll();
+    assert.equal(player.time, 112);
+    setFailure(false);
+    await follow.poll();
+    assert.equal(player.playing, true);
+  } finally {
+    follow.stop();
+  }
+});
+test("following waits for the first upload and starts without user reload", async () => {
+  const { follow, player, calls, setSnapshot } = followFixture();
+  try {
+    setSnapshot({ start: null, end: null, revision: "empty" });
+    await follow.start();
+    assert.equal(player.edgeWaiting, true);
+    assert.equal(calls.length, 0);
+    setSnapshot({ start: 300, end: 330, revision: "first" });
+    await follow.poll();
+    assert.deepEqual(calls, [[300, true]]);
+  } finally {
+    follow.stop();
+  }
+});
+
+test("uploads arriving during playback extend the queue without interrupting the current file", async () => {
+  const { follow, player, calls, setSnapshot } = followFixture();
+  try {
+    await follow.start();
+    player.time = 110;
+    setSnapshot({ start: 130, end: 150, revision: "b" });
+    await follow.poll();
+    assert.equal(player.end, 150);
+    assert.equal(
+      calls.length,
+      1,
+      "Current media must not be restarted on every upload",
+    );
+    assert.equal(player.time, 110);
+    assert.equal(player.playing, true);
+  } finally {
+    follow.stop();
+  }
+});
+
+test("follow preparation caps the current window at its known upload edge", async () => {
+  const { player } = fixture();
+  player.follow = true;
+  player.end = 120;
+  player.api = async () => ({
+    id: "prepared",
+    state: "ready",
+    start: 100,
+    end: 220,
+    cameras: {},
+  });
+  const result = await player.prepare(100, true, new AbortController().signal);
+  assert.equal(result.end, 120);
+});
+
+test("a slow twelfth camera holds the shared clock and only one selected source is audible", () => {
+  const { player, panes } = fixture();
+  const base = panes[0];
+  player.panes = Array.from({ length: 12 }, (_, i) => ({
+    video: { ...base.video },
+    overlay: { hidden: true, textContent: "" },
+    run: { ...base.run, url: `camera-${i}` },
+  }));
+  const ids = player.panes.map((_, i) => `camera-${i}`);
+  player.configure(ids, 200);
+  player.window.cameras = Object.fromEntries(
+    player.panes.map((p) => [p.cid, [p.run]]),
+  );
+  player.time = 106;
+  player.playing = true;
+  player.panes[11].video.readyState = 2;
+  player.sync();
+  assert.equal(player.waiting, true);
+  assert.ok(player.panes.every((p) => p.video.paused));
+  player.lastTick -= 300;
+  player.tick();
+  assert.equal(player.time, 106);
+  player.panes[11].video.readyState = 4;
+  player.sync();
+  assert.ok(player.panes.every((p) => !p.video.paused));
+  player.audio = ids[11];
+  player.applyAudio();
+  assert.deepEqual(
+    player.panes.filter((p) => !p.video.muted).map((p) => p.cid),
+    [ids[11]],
+  );
+});

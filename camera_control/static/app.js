@@ -2,6 +2,7 @@ import "/assets/components.js";
 import { initializeIcons, setIcon } from "/assets/icons.js";
 initializeIcons();
 import { ArchivePlayer } from "/assets/player.js";
+import { FollowLatest } from "/assets/follow.js";
 const $ = (id) => document.getElementById(id);
 let cameras = [],
   camera = null,
@@ -14,7 +15,16 @@ let cameras = [],
   nextGap = null,
   loadSequence = 0,
   refreshTimer = null;
-const video = $("video");
+let selectionChange = Promise.resolve();
+const changeSelection = (action) => {
+  selectionChange = selectionChange.catch(() => {}).then(action);
+  return selectionChange;
+};
+let selectedIds = [],
+  timelines = new Map(),
+  presets = [],
+  presetKey = "";
+const selectedClips = () => [...timelines.values()].flatMap((d) => d.clips);
 const formatTime = (t, seconds = true) =>
   new Intl.DateTimeFormat(undefined, {
     timeZone: camera?.timezone || "UTC",
@@ -48,8 +58,13 @@ function notice(text, next = null) {
 function clearPlayer() {
   player.reset();
   active = null;
-  $("player-placeholder").hidden = false;
-  $("player-placeholder").textContent = "Choose a moment on the timeline.";
+  player.panes.forEach((p) =>
+    player.overlay(p, "Choose a moment on the timeline."),
+  );
+  if ($("player-placeholder")) {
+    $("player-placeholder").hidden = false;
+    $("player-placeholder").textContent = "Choose a moment on the timeline.";
+  }
   $("download").removeAttribute("href");
   $("download").setAttribute("aria-disabled", "true");
   $("clip-clock").textContent = "—";
@@ -72,6 +87,7 @@ async function api(path, options = {}) {
 function signOutUI() {
   clearInterval(refreshTimer);
   refreshTimer = null;
+  follower.stop();
   clearPlayer();
   $("health-dialog").open = false;
   $("app").hidden = true;
@@ -114,13 +130,22 @@ async function boot() {
   $("app").hidden = false;
   $("demo").hidden = !me.demo;
   $("demo-banner").hidden = !me.demo;
+  presetKey = `camera-views:${me.username}`;
+  try {
+    presets = JSON.parse(localStorage.getItem(presetKey) || "[]");
+  } catch {
+    presets = [];
+  }
+  if (!Array.isArray(presets)) presets = [];
   await refreshStatus();
   await selectCamera(cameras[0]?.id);
+  renderPresets();
   clearInterval(refreshTimer);
   refreshTimer = setInterval(async () => {
     try {
       await refreshStatus();
-      await refreshTimeline();
+      if (follower.enabled) await follower.poll();
+      else await refreshTimeline();
     } catch {}
   }, 60000);
 }
@@ -129,7 +154,7 @@ async function refreshStatus() {
   cameras = report.cameras;
   $("camera-count").textContent = cameras.length;
   renderCameras();
-  $("sync-toggle").disabled = cameras.length < 2;
+
   const s = report.storage,
     known = s.all_version_bytes !== null,
     used = known ? s.all_version_bytes : s.indexed_current_bytes;
@@ -155,14 +180,15 @@ function renderCameras() {
   $("cameras").replaceChildren();
   for (const c of cameras) {
     const b = document.createElement("wa-button");
-    b.className = `camera-choice${camera?.id === c.id ? " active" : ""}`;
-    b.setAttribute("aria-pressed", String(camera?.id === c.id));
+    b.className = `camera-choice${selectedIds.includes(c.id) ? " active" : ""}`;
+    b.setAttribute("aria-pressed", String(selectedIds.includes(c.id)));
     const title = document.createElement("strong");
     title.textContent = c.name;
     const meta = document.createElement("span");
     meta.textContent = `${c.count} recording${c.count === 1 ? "" : "s"}`;
     b.append(title, meta);
-    b.onclick = () => selectCamera(c.id).catch(showFailure);
+    b.onclick = () =>
+      changeSelection(() => toggleCamera(c.id)).catch(showFailure);
     $("cameras").append(b);
   }
 }
@@ -172,12 +198,15 @@ function showFailure() {
   );
 }
 async function selectCamera(id) {
+  follower.stop();
   camera = cameras.find((c) => c.id === id);
   if (!camera) {
     notice("No cameras are configured.");
     return;
   }
   clearPlayer();
+  selectedIds = [id];
+  buildPanes();
   renderCameras();
   $("camera-name").textContent = camera.name;
   $("timezone").textContent = camera.timezone;
@@ -203,11 +232,8 @@ async function loadDay() {
     renderClips();
     $("coverage").textContent =
       `${duration(data.covered_seconds)} recorded · ${data.mode === "motion" ? "event recording" : "continuous recording"}`;
-    if (data.clips.length || syncData?.clips.length) {
-      const first = [
-        ...data.clips,
-        ...(syncEnabled ? syncData?.clips || [] : []),
-      ].sort((a, b) => a.start - b.start)[0];
+    if (selectedClips().length) {
+      const first = selectedClips().sort((a, b) => a.start - b.start)[0];
       selection = first.start;
       setView(selection);
       await choose(first, selection, false);
@@ -225,8 +251,12 @@ async function loadDay() {
     }
   }
 }
-$("date").onchange = () => loadDay();
+$("date").onchange = () => {
+  follower.stop();
+  loadDay();
+};
 function changeDay(days) {
+  follower.stop();
   const date = new Date($("date").value + "T12:00:00Z");
   date.setUTCDate(date.getUTCDate() + days);
   $("date").value = date.toISOString().slice(0, 10);
@@ -319,21 +349,22 @@ function draw() {
     }
     ctx.restore();
   }
-  for (const c of data.clips) {
-    const a = Math.max(0, x(c.start)),
-      b = Math.min(w, x(c.end));
-    if (b < a) continue;
-    ctx.fillStyle = c.id === active?.id ? "#b0e8bf" : "#709a7b";
-    ctx.fillRect(a, 36, Math.max(2, b - a), syncEnabled ? 26 : 44);
-  }
-  if (syncEnabled && syncData) {
-    ctx.fillStyle = "#76adcb";
-    for (const c of syncData.clips) {
+  const laneHeight = 44 / Math.max(1, selectedIds.length);
+  selectedIds.forEach((id, index) => {
+    ctx.fillStyle =
+      index === 0 ? "#9cd8bd" : `hsl(${190 + index * 23} 45% 65%)`;
+    for (const c of timelines.get(id)?.clips || []) {
       const a = Math.max(0, x(c.start)),
         b = Math.min(w, x(c.end));
-      if (b > a) ctx.fillRect(a, 66, Math.max(2, b - a), 14);
+      if (b > a)
+        ctx.fillRect(
+          a,
+          36 + index * laneHeight,
+          Math.max(2, b - a),
+          Math.max(2, laneHeight - 1),
+        );
     }
-  }
+  });
   const selected = x(selection);
   if (selected >= 0 && selected <= w) {
     ctx.strokeStyle = "#e2fbe9";
@@ -378,6 +409,7 @@ $("timeline").addEventListener(
 );
 function selectTime(t) {
   if (!data) return;
+  follower.stop();
   selection = Math.max(data.start, Math.min(t, data.end, Date.now() / 1000));
   notice("");
   player.seek(selection, player.playing);
@@ -400,6 +432,7 @@ function pointer(e, seek = false) {
 }
 $("timeline").onpointerdown = (e) => {
   if (!data) return;
+  follower.stop();
   dragging = true;
   e.currentTarget.setPointerCapture(e.pointerId);
   player.setPlaying(false);
@@ -419,6 +452,7 @@ $("timeline").onpointercancel = () => {
 };
 async function choose(clip, target = clip.start, play = false) {
   if (!clip) return;
+  follower.stop();
   notice("");
   await player.seek(target, play);
 }
@@ -443,7 +477,18 @@ function renderClips() {
       setView(c.start);
       choose(c, c.start, true).catch(showFailure);
     };
-    $("clip-list").append(b);
+    const row = document.createElement("div");
+    row.className = "clip-item";
+    const download = document.createElement("a");
+    download.className = "button";
+    download.href = `/api/recordings/${c.id}/download`;
+    setIcon(
+      download,
+      "Download",
+      `Download clip from ${formatTime(c.start)} (${duration(c.duration)})`,
+    );
+    row.append(b, download);
+    $("clip-list").append(row);
   }
 }
 $("speed").onchange = (e) => player.setSpeed(Number(e.target.value));
@@ -453,7 +498,13 @@ $("back").onclick = () => {
 $("forward").onclick = () => selectTime(selection + 10);
 $("play").onclick = () => {
   if (!data) return;
-  if (!data.clips.length && !(syncEnabled && syncData?.clips.length)) {
+  player.autoplayBlocked = false;
+  if (follower.enabled) {
+    follower.wanted = !player.playing;
+    player.setPlaying(follower.wanted);
+    return;
+  }
+  if (!selectedClips().length) {
     notice("No recordings are available for this date.");
     return;
   }
@@ -563,17 +614,12 @@ $("refresh").onclick = async () => {
   }
 };
 
-let syncEnabled = false,
-  syncData = null,
-  syncGeneration = 0;
+let syncGeneration = 0;
 const player = new ArchivePlayer({
   api,
-  panes: [
-    { video, overlay: $("player-placeholder") },
-    { video: $("sync-video"), overlay: $("sync-empty") },
-  ],
+  panes: [],
   message: (message) => notice(message),
-  update: ({ time, playing, waiting }) => {
+  update: ({ time, playing, waiting, edgeWaiting }) => {
     if (!data) return;
     if (!dragging) selection = time;
     setIcon(
@@ -590,14 +636,23 @@ const player = new ArchivePlayer({
       $("notice-text").textContent.startsWith("Preparing a smaller stream.")
     )
       notice("");
-    $("playback-state").textContent = waiting
-      ? "Preparing / buffering"
-      : playing
-        ? "Playing"
-        : "Paused";
+    $("playback-hint").textContent = follower.enabled
+      ? follower.hasFootage
+        ? `Following uploads · ${duration(Math.max(0, Date.now() / 1000 - time))} behind`
+        : "Waiting for first upload"
+      : "One timeline · all cameras";
+    if (follower.enabled && time > viewEnd - 10) setView(time);
+    $("playback-state").textContent =
+      edgeWaiting && playing
+        ? "Waiting for next upload"
+        : waiting
+          ? "Preparing / buffering"
+          : playing
+            ? "Playing"
+            : "Paused";
     $("clip-clock").textContent = formatTime(selection);
     $("scrub").value = String(selection);
-    $("sync-status").textContent = `${formatTime(selection)} · shared timeline`;
+
     const clip =
       data.clips.find((c) => c.start <= time && c.end > time) || null;
     if (clip?.id !== active?.id) {
@@ -614,18 +669,66 @@ const player = new ArchivePlayer({
     draw();
   },
 });
+const follower = new FollowLatest({
+  player,
+  api,
+  cameraIds: () => [...selectedIds],
+  canPlay: () => !document.hidden && navigator.onLine,
+  message: notice,
+  changed: () => {
+    $("follow-latest").setAttribute("aria-pressed", String(follower.enabled));
+    setIcon(
+      $("follow-latest"),
+      "Radio",
+      follower.enabled
+        ? "Stop following latest uploads"
+        : "Follow latest uploads",
+    );
+    if (!follower.enabled)
+      $("playback-hint").textContent = "One timeline · all cameras";
+  },
+  metadata: async (snapshot, target) => {
+    const day = localDay(target),
+      cid = camera.id;
+    if (snapshot.revision === follower.revision && $("date").value === day)
+      return;
+    const result = await api(
+      `/api/cameras/${encodeURIComponent(cid)}/timeline?date=${day}`,
+    );
+    if (!follower.enabled || cid !== camera.id) return;
+    $("date").value = day;
+    data = result;
+    selection = target;
+    await loadSyncDay();
+    if (!follower.enabled || cid !== camera.id) return;
+    setView(target);
+    renderClips();
+    $("coverage").textContent = `${duration(data.covered_seconds)} recorded`;
+    notice("");
+  },
+});
+$("follow-latest").onclick = async () => {
+  if (follower.enabled) {
+    follower.stop();
+    player.setPlaying(false);
+  } else {
+    notice(
+      "Following completed uploads automatically. Playback is delayed while recordings finish uploading and indexing.",
+    );
+    $("speed").value = "1";
+    player.setSpeed(1);
+    await follower.start();
+  }
+};
+
 function configurePlayer() {
-  const ids = [
-    camera.id,
-    ...(syncEnabled && syncData ? [$("sync-camera").value] : []),
-  ];
-  const ends = [
-    ...(data?.clips || []),
-    ...(syncEnabled ? syncData?.clips || [] : []),
-  ].map((c) => c.end);
+  const ids = selectedIds;
+  const ends = selectedClips().map((c) => c.end);
   player.configure(
     ids,
-    Math.min(data?.end || Infinity, Math.max(data?.start || 0, ...ends)),
+    follower.enabled && follower.end
+      ? follower.end
+      : Math.min(data?.end || Infinity, Math.max(data?.start || 0, ...ends)),
   );
   const previous = $("audio-camera").value || "muted";
   $("audio-camera").replaceChildren();
@@ -644,57 +747,187 @@ function configurePlayer() {
 }
 async function loadSyncDay() {
   const seq = ++syncGeneration;
-  if (!syncEnabled || !camera) {
-    syncData = null;
-    configurePlayer();
+  const ids = [...selectedIds];
+  const results = await Promise.all(
+    ids.map((id) =>
+      id === camera.id
+        ? data
+        : api(
+            `/api/cameras/${encodeURIComponent(id)}/timeline?date=${encodeURIComponent($("date").value)}&tz=${encodeURIComponent(camera.timezone)}`,
+          ),
+    ),
+  );
+  if (seq !== syncGeneration) return;
+  timelines = new Map(ids.map((id, i) => [id, results[i]]));
+  configurePlayer();
+}
+function buildPanes() {
+  player.reset();
+  $("media-grid").replaceChildren();
+  player.panes = selectedIds.map((id, i) => {
+    const wrap = document.createElement("div");
+    wrap.className = "video-wrap";
+    const video = document.createElement("video");
+    video.playsInline = true;
+    video.muted = true;
+    video.preload = "metadata";
+    const overlay = document.createElement("div");
+    overlay.className = "placeholder";
+    if (i === 0) overlay.id = "player-placeholder";
+    const label = document.createElement("button");
+    label.className = "tile-label";
+    label.textContent = cameras.find((c) => c.id === id).name;
+    label.title = "Focus this camera and show its recordings";
+    label.onclick = () =>
+      changeSelection(() =>
+        applySelection([id, ...selectedIds.filter((c) => c !== id)]),
+      ).catch(showFailure);
+    wrap.append(video, overlay, label);
+    $("media-grid").append(wrap);
+    return { video, overlay, cid: id };
+  });
+  $("selected-count").textContent = `${selectedIds.length} / 12`;
+  $("comparison-legend").hidden = selectedIds.length < 2;
+  $("camera-name").textContent = camera.name;
+  updateLayout();
+}
+$("select-all").onclick = () =>
+  changeSelection(() =>
+    applySelection(cameras.slice(0, 12).map((c) => c.id)),
+  ).catch(showFailure);
+async function toggleCamera(id) {
+  if (selectedIds.includes(id)) {
+    if (selectedIds.length === 1) return;
+    await applySelection(selectedIds.filter((c) => c !== id));
+  } else if (selectedIds.length < 12)
+    await applySelection([...selectedIds, id]);
+  else notice("Select up to 12 cameras. Deselect one to add another.");
+}
+async function applySelection(ids) {
+  const play = player.playing,
+    following = follower.enabled,
+    followPlay = follower.wanted,
+    target = selection;
+  follower.stop();
+  selectedIds = ids;
+  camera = cameras.find((c) => c.id === ids[0]);
+  buildPanes();
+  renderCameras();
+  $("timezone").textContent = camera.timezone;
+  $("date").value = localDay(target || Date.now() / 1000);
+  data = await api(
+    `/api/cameras/${encodeURIComponent(camera.id)}/timeline?date=${$("date").value}`,
+  );
+  await loadSyncDay();
+  renderClips();
+  setView(target);
+  if (following) follower.start({ play: followPlay });
+  else player.seek(target, play);
+}
+function updateLayout() {
+  const grid = $("media-grid"),
+    n = selectedIds.length,
+    narrow = grid.clientWidth < 620;
+  const layout = grid.dataset.layout || "auto";
+  const cols =
+    layout === "stack"
+      ? 1
+      : layout === "side"
+        ? Math.min(2, n)
+        : Math.min(
+            n,
+            narrow ? (n > 1 ? 2 : 1) : n > 9 ? 4 : n > 4 ? 3 : n > 1 ? 2 : 1,
+          );
+  grid.style.setProperty("--columns", cols);
+  grid.style.setProperty("--rows", Math.ceil(n / cols));
+  grid.classList.toggle("many", n > 4);
+  grid.classList.toggle("focus-grid", layout === "focus" && n > 1);
+  grid.style.setProperty("--focus-columns", n <= 4 ? 3 : 4);
+  grid.style.setProperty(
+    "--focus-rows",
+    Math.max(2, Math.ceil((n + 3) / (n <= 4 ? 3 : 4))),
+  );
+}
+new ResizeObserver(updateLayout).observe($("media-grid"));
+function renderPresets() {
+  $("presets").replaceChildren(new Option("Saved views…", ""));
+  for (const p of presets)
+    if (typeof p.name === "string")
+      $("presets").add(new Option(p.name, p.name));
+}
+$("save-preset").onclick = () => {
+  $("preset-name").value = $("presets").value;
+  $("preset-dialog").open = true;
+};
+$("confirm-preset").onclick = () => {
+  const name = $("preset-name").value.trim();
+  if (!name) {
+    $("preset-name").focus();
     return;
   }
-  const previous = $("sync-camera").value;
-  const others = cameras.filter((c) => c.id !== camera.id);
-  $("sync-camera").replaceChildren();
-  for (const c of others) {
-    const option = document.createElement("option");
-    option.value = c.id;
-    option.textContent = c.name;
-    $("sync-camera").append(option);
+  if (presets.length >= 20 && !presets.some((p) => p.name === name)) {
+    notice("You can save up to 20 views. Remove one first.");
+    return;
   }
-  if (others.some((c) => c.id === previous)) $("sync-camera").value = previous;
-  if (!others.length) return;
-  syncData = await api(
-    `/api/cameras/${encodeURIComponent($("sync-camera").value)}/timeline?date=${encodeURIComponent($("date").value)}&tz=${encodeURIComponent(camera.timezone)}`,
+  const view = {
+    name,
+    ids: [...selectedIds],
+    layout: $("media-grid").dataset.layout,
+    quality: player.quality,
+  };
+  const next = [...presets.filter((p) => p.name !== name), view];
+  try {
+    localStorage.setItem(presetKey, JSON.stringify(next));
+    presets = next;
+    renderPresets();
+    $("presets").value = name;
+    $("preset-dialog").open = false;
+  } catch {
+    notice(
+      "This browser could not save the view. Check its storage permissions.",
+    );
+  }
+};
+$("delete-preset").onclick = () => {
+  const next = presets.filter((p) => p.name !== $("presets").value);
+  try {
+    localStorage.setItem(presetKey, JSON.stringify(next));
+    presets = next;
+    renderPresets();
+  } catch {
+    notice("This browser could not remove the saved view.");
+  }
+};
+$("presets").onchange = async () => {
+  const p = presets.find((p) => p.name === $("presets").value);
+  if (!p || !Array.isArray(p.ids)) return;
+  const ids = [...new Set(p.ids)]
+    .filter((id) => cameras.some((c) => c.id === id))
+    .slice(0, 12);
+  if (!ids.length) {
+    notice("The cameras in this saved view are no longer available.");
+    return;
+  }
+  setLayout(
+    ["auto", "side", "stack", "focus"].includes(p.layout) ? p.layout : "auto",
   );
-  if (seq === syncGeneration) configurePlayer();
+  player.quality = p.quality === "economy" ? "economy" : "original";
+  $("quality").value = player.quality;
+  try {
+    await changeSelection(() => applySelection(ids));
+  } catch {
+    showFailure();
+  }
+};
+function setLayout(layout) {
+  $("media-grid").dataset.layout = layout;
+  $("layouts")
+    .querySelectorAll("[data-layout]")
+    .forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.layout === layout)),
+    );
+  updateLayout();
 }
-$("sync-toggle").onclick = async () => {
-  const play = player.playing;
-  player.reset();
-  syncEnabled = !syncEnabled;
-  $("sync-toggle").setAttribute("aria-pressed", String(syncEnabled));
-  setIcon(
-    $("sync-toggle"),
-    "PanelsTopLeft",
-    syncEnabled ? "Stop comparing cameras" : "Compare cameras",
-  );
-  $("media-grid").classList.toggle("sync-on", syncEnabled);
-  $("sync-panel").hidden = !syncEnabled;
-  $("comparison-legend").hidden = !syncEnabled;
-  try {
-    await loadSyncDay();
-    await player.seek(selection, play);
-  } catch {
-    showFailure();
-  }
-};
-$("sync-camera").onchange = async () => {
-  const play = player.playing;
-  player.reset();
-  try {
-    await loadSyncDay();
-    await player.seek(selection, play);
-  } catch {
-    showFailure();
-  }
-};
 $("quality").onchange = async (e) => {
   const play = player.playing;
   player.quality = e.target.value;
@@ -709,11 +942,7 @@ $("quality").onchange = async (e) => {
 $("layouts").addEventListener("click", (event) => {
   const button = event.target.closest("[data-layout]");
   if (!button) return;
-  const layout = button.dataset.layout;
-  $("media-grid").dataset.layout = layout;
-  $("layouts")
-    .querySelectorAll("[data-layout]")
-    .forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+  setLayout(button.dataset.layout);
 });
 $("fullscreen").onclick = async () => {
   try {
@@ -726,15 +955,19 @@ $("fullscreen").onclick = async () => {
 document.addEventListener("visibilitychange", () => {
   // Avoid silently skipping time while background tabs throttle timers/decoders.
   if (document.hidden) player.setPlaying(false);
+  else if (follower.enabled) follower.poll();
 });
 window.addEventListener("offline", () => {
   player.setPlaying(false);
   notice(
-    "Connection lost. Your position is saved here. Press Play when you’re back online.",
+    follower.enabled
+      ? "Connection lost. Following will resume automatically when reconnected."
+      : "Connection lost. Your position is saved here. Press Play when you’re back online.",
   );
 });
-window.addEventListener("online", () =>
-  notice("Connection restored. Press Play to continue."),
-);
+window.addEventListener("online", () => {
+  if (follower.enabled) follower.poll();
+  else notice("Connection restored. Press Play to continue.");
+});
 await customElements.whenDefined("wa-button");
 boot().catch(() => signOutUI());

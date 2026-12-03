@@ -200,3 +200,29 @@ def test_time_jump_respects_camera_timezone_and_dst(web):
         ).status_code
         == 400
     )
+
+
+def test_follow_latest_is_authenticated_scoped_and_changes_on_new_upload(
+    web, settings, archive
+):
+    client, store, obj = web
+    assert call(client, "/api/follow?cameras=e330").status_code == 401
+    login(client)
+    for ids in ("", "unknown", "e330,e330", "e330,entry,other"):
+        assert call(client, "/api/follow?cameras=" + ids).status_code == 400
+    empty = call(client, "/api/follow?cameras=entry").json
+    assert empty["start"] is None and empty["end"] is None
+    first = call(client, "/api/follow?cameras=e330").json
+    assert first["start"] == 1796310000 and first["end"] == 1796310008
+    assert set(first) == {"start", "end", "revision"}
+    assert first == call(client, "/api/follow?cameras=e330").json
+    _, add = archive
+    add("camera/e330/Room_00_20261203100008.mp4")
+    run_index(settings, store, 1796324400)
+    second = call(client, "/api/follow?cameras=e330,entry").json
+    assert second["end"] == first["end"] + 8
+    assert second["revision"] != first["revision"]
+    # A new calendar day does not require a browser page/date reload.
+    add("camera/e330/Room_00_20261202235956.mp4")
+    run_index(settings, store, 1796324400)
+    assert call(client, "/api/follow?cameras=e330").json["end"] == second["end"]

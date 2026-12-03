@@ -116,7 +116,7 @@ class Playback:
         allowed = {c["id"] for c in self.settings.cameras}
         if (
             not isinstance(camera_ids, list)
-            or not 1 <= len(camera_ids) <= 2
+            or not 1 <= len(camera_ids) <= 12
             or any(not isinstance(c, str) or c not in allowed for c in camera_ids)
             or len(set(camera_ids)) != len(camera_ids)
             or isinstance(start, bool)
@@ -142,7 +142,7 @@ class Playback:
             session = dict(
                 id=sid,
                 start=start,
-                end=min(start + WINDOW, time.time()),
+                end=min(start + (30 if len(camera_ids) > 2 else WINDOW), time.time()),
                 cameras=camera_ids,
                 quality=quality,
                 state="preparing",
@@ -268,7 +268,7 @@ class Playback:
 
     def _prepare(self, s):
         result = {}
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + (300 if len(s["cameras"]) > 2 else 120)
         for cid in s["cameras"]:
             with connect(self.settings) as con:
                 rows = con.execute(
@@ -322,15 +322,20 @@ class Playback:
             if copy or economy
             else min(row["end"], s["end"]) - row["start"] - offset
         )
+        compact = len(s["cameras"]) > 2
+        if compact and not copy:
+            offset = max(0, s["start"] - row["start"])
+            length = min(row["end"], s["end"]) - row["start"] - offset
         identity = json.dumps(
             [
-                4,
+                5,
                 row["object_key"],
                 row["etag"],
                 row["size"],
                 offset,
                 length,
                 s["quality"],
+                [s["start"], s["end"]] if compact else None,
             ]
         )
         key = hashlib.sha256(identity.encode()).hexdigest()
@@ -349,8 +354,15 @@ class Playback:
         cached = target / "segments.json"
         if cached.exists():
             os.utime(target, None)
-            return key, json.loads(cached.read_text()), adjusted
-        self._prune(min(MAX_OUTPUT, int(obj.size * 1.4) + 4_000_000))
+            payload = json.loads(cached.read_text())
+            return key, payload["segments"], row | payload["bounds"]
+        self._prune(
+            min(
+                MAX_OUTPUT,
+                int(obj.size * 1.4 * (min(1, 45 / row["duration"]) if compact else 1))
+                + 4_000_000,
+            )
+        )
         work = self.root / f"work-{s['id']}"
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(mode=0o700)
@@ -472,7 +484,32 @@ class Playback:
                     seconds = None
             if not segments:
                 raise PlaybackError("empty_generated_stream")
-            (output / "segments.json").write_text(json.dumps(segments))
+            if compact and copy:
+                elapsed, retained, first = row["start"], [], None
+                for segment in segments:
+                    end = elapsed + segment["duration"]
+                    if end > s["start"] and elapsed < s["end"]:
+                        if first is None:
+                            first = elapsed
+                        retained.append(segment)
+                    else:
+                        (output / segment["name"]).unlink()
+                    elapsed = end
+                if not retained:
+                    raise PlaybackError("empty_generated_stream")
+                segments = retained
+                adjusted = row | {
+                    "start": first,
+                    "end": first + sum(v["duration"] for v in retained),
+                }
+            (output / "segments.json").write_text(
+                json.dumps(
+                    {
+                        "segments": segments,
+                        "bounds": {k: adjusted[k] for k in ("start", "end")},
+                    }
+                )
+            )
             self._prune(sum(p.stat().st_size for p in output.iterdir()))
             output.rename(target)
             return key, segments, adjusted
