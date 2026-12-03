@@ -3,12 +3,31 @@ import getpass
 import json
 import os
 import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from .auth import set_password
 from .config import Settings
 from .db import initialize
 from .health import status, notify_changes
 from .indexer import run_index
 from .storage import make_store
+
+
+def run_worker(settings, store, notify=False, stop=None):
+    """Keep health checks timely even during a slow initial archive scan."""
+    stop = stop or threading.Event()
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="index") as executor:
+        pending = None
+        while not stop.is_set():
+            started = time.monotonic()
+            if pending is None or pending.done():
+                if pending is not None:
+                    pending.result()  # Let service supervision handle unexpected failures.
+                pending = executor.submit(run_index, settings, store)
+            report = status(settings, infrastructure=True)
+            if notify:
+                notify_changes(settings, report)
+            stop.wait(max(5, 60 - (time.monotonic() - started)))
 
 
 def main():
@@ -52,15 +71,10 @@ def main():
         )
     else:
         store = make_store(settings)
-        while True:
-            started = time.monotonic()
+        if args.command == "index":
             run_index(settings, store)
-            if args.command == "index":
-                break
-            report = status(settings, infrastructure=True)
-            if args.notify:
-                notify_changes(settings, report)
-            time.sleep(max(5, 60 - (time.monotonic() - started)))
+        else:
+            run_worker(settings, store, args.notify)
 
 
 if __name__ == "__main__":

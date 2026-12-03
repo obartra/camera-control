@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-54 Python tests pass locally (Python 3.15), plus seventeen JavaScript player/follower/view-model tests and JavaScript syntax validation. CI also runs Python 3.12 and 3.13, installs FFmpeg, runs the player suite and verifies reproducible bundled assets.
+58 Python tests pass locally (Python 3.15), plus eighteen JavaScript player/follower/view-model tests and JavaScript syntax validation. CI also runs Python 3.12 and 3.13, installs FFmpeg, runs the player suite and verifies reproducible bundled assets.
 
 Coverage includes authentication/Origin/Host, session revocation, scoped storage and range reads, DST/day boundaries, bounded MP4 parsing, fragmented MP4 timing, parser-upgrade reindexing (including partial scans), restart-safe index scans, health/alert deduplication, real FFmpeg HLS preparation, file discontinuities, per-camera gaps, cache reuse/pins/limits, expired or replaced originals, economy conversion dimensions/frame rate, shared-clock drift mapping, buffering both players together and one selected audio source.
 
@@ -48,8 +48,16 @@ Read-only, bounded header inspection of an existing camera object confirmed a fr
 
 ## Installability, authentication and performance
 
-See [performance results](performance.md) for before/after mobile Lighthouse measurements and [Google setup](install-and-sign-in.md) for the sign-in boundary. Manifest/icons, generic offline fallback/recovery and lazy-loaded login were checked locally. Authentication tests include actual signed JWT verification as well as mocked provider failure and session/access-control cases. Actual Google client provisioning and live sign-in remain pending.
+See [performance results](performance.md) for before/after mobile Lighthouse measurements and [Google setup](install-and-sign-in.md) for the sign-in boundary. Manifest/icons, generic offline fallback/recovery and lazy-loaded login were checked locally. Authentication tests include actual signed JWT verification as well as mocked provider failure and session/access-control cases. Google client provisioning and a live owner-account sign-in have since been verified. Deployment identities and credentials remain outside this public repository.
 
-## Open production validation
+## Production validation
 
-No application deployment or public routing change has been performed. Actual iPhone Safari/native HLS, real camera clock alignment, first-play latency, sustained cache turnover, VPS memory/CPU headroom and uninterrupted FTP uploads under playback load remain unverified. Window handoff can briefly rebuffer; the client supports twelve cameras maximum. The small server's resource ceilings may reject expensive conversions rather than provide immediate playback. A separate read-only storage credential and the reviewed HTTPS/certificate cutover are required before exposing this app publicly. Existing retention and upload services remain authoritative.
+The approved deployment now serves the app through a TLS reverse proxy, with the original file viewer preserved on its existing alternate address. Google login, unauthenticated API rejection, authenticated clip-download headers, range reads and original-quality HLS preparation have passed on a real recording. Certificate-renewal simulation and trusted FTPS login passed after the routing change. New completed camera uploads were observed after cutover. The initial archive scan publishes each recording as its metadata is read, with at most four remote probes in flight; health checks run independently of that scan. The app uses a dedicated read-only storage credential.
+
+A camera MP4 declared about 0.67 seconds more video than its remuxed packets. Playback now uses emitted duration for discrepancies up to one second; larger mismatches still fail validation. This preserves an honest media endpoint instead of inventing coverage.
+
+Cold original-quality preparation of one real 2880×1616 recording took approximately 18 seconds. A production economy-mode check was interrupted by a replacement playback session and is not counted as passed.
+
+An ended HLS element can drop its ready state before the shared clock reaches the clip endpoint. The player now holds the final frame briefly while the clock crosses that endpoint, rather than waiting indefinitely or replaying the finished element. A regression test covers this state. A fresh browser check reached the upload edge at 10:05:08, then automatically resumed after three new generated clips were indexed, without reloading.
+
+Remaining checks: Actual iPhone Safari/native HLS, real camera clock alignment, sustained cache turnover, sustained VPS resource headroom and uninterrupted FTP uploads under prolonged playback load remain unverified. Window handoff can briefly rebuffer; the client supports twelve cameras maximum. The small server's resource ceilings may reject expensive conversions rather than provide immediate playback. Existing retention and upload services remain authoritative.

@@ -1,9 +1,38 @@
 import fcntl
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from .db import connect
 from .media import probe_mp4, recording_start, ProbeError, ProbeLimit
 from .storage import MissingObject, ObjectChanged, StoreUnavailable
+
+
+def save_recording(settings, cid, generation, update):
+    obj, start, end, duration, codec, status, reason, note = update
+    with connect(settings) as con:
+        con.execute(
+            """INSERT INTO recordings(camera_id,object_key,etag,size,uploaded,start,end,
+            duration,codec,status,reason,generation,timestamp_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(object_key) DO UPDATE SET etag=excluded.etag,size=excluded.size,
+            uploaded=excluded.uploaded,start=excluded.start,end=excluded.end,duration=excluded.duration,
+            codec=excluded.codec,status=excluded.status,reason=excluded.reason,
+            generation=excluded.generation,timestamp_note=excluded.timestamp_note""",
+            (
+                cid,
+                obj.key,
+                obj.etag,
+                obj.size,
+                obj.uploaded,
+                start,
+                end,
+                duration,
+                codec,
+                status,
+                reason,
+                generation,
+                note,
+            ),
+        )
 
 
 def index_camera(settings, store, camera, now):
@@ -30,10 +59,11 @@ def index_camera(settings, store, camera, now):
         )
     for _ in range(settings.scan_pages):
         objects, next_cursor = store.page(camera["prefix"], cursor)
-        updates = []
-        for obj in objects:
+        # Publish each finished probe immediately; remote metadata can take seconds.
+        # Prefer recent objects within this bounded storage page.
+        def process(obj):
             if not obj.size or not obj.key.lower().endswith(".mp4"):
-                continue
+                return
             with connect(settings) as con:
                 old = con.execute(
                     "SELECT * FROM recordings WHERE object_key=?", (obj.key,)
@@ -45,7 +75,10 @@ def index_camera(settings, store, camera, now):
                 and old["size"] == obj.size
                 and old["status"] not in {"incomplete", "missing"}
             ):
-                updates.append(
+                save_recording(
+                    settings,
+                    cid,
+                    generation,
                     (
                         obj,
                         old["start"],
@@ -55,9 +88,9 @@ def index_camera(settings, store, camera, now):
                         old["status"],
                         old["reason"],
                         old["timestamp_note"],
-                    )
+                    ),
                 )
-                continue
+                return
             start = end = duration = codec = note = None
             status, reason = "ready", None
             if now - obj.uploaded < 30:
@@ -78,32 +111,22 @@ def index_camera(settings, store, camera, now):
                     status, reason = "corrupt", "MP4 timing could not be read"
                 except (MissingObject, ObjectChanged):
                     status, reason = "incomplete", "Object changed during indexing"
-            updates.append((obj, start, end, duration, codec, status, reason, note))
+            save_recording(
+                settings,
+                cid,
+                generation,
+                (obj, start, end, duration, codec, status, reason, note),
+            )
+        ordered = sorted(objects, key=lambda item: item.uploaded, reverse=True)
+        if settings.backend == "b2":
+            # Latency dominates bounded range probes. Four in flight keep the
+            # initial archive usable without unbounded threads or downloads.
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                list(executor.map(process, ordered))
+        else:
+            for obj in ordered:
+                process(obj)
         with connect(settings) as con:
-            for obj, start, end, duration, codec, status, reason, note in updates:
-                con.execute(
-                    """INSERT INTO recordings(camera_id,object_key,etag,size,uploaded,start,end,
-                    duration,codec,status,reason,generation,timestamp_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    ON CONFLICT(object_key) DO UPDATE SET etag=excluded.etag,size=excluded.size,
-                    uploaded=excluded.uploaded,start=excluded.start,end=excluded.end,duration=excluded.duration,
-                    codec=excluded.codec,status=excluded.status,reason=excluded.reason,
-                    generation=excluded.generation,timestamp_note=excluded.timestamp_note""",
-                    (
-                        cid,
-                        obj.key,
-                        obj.etag,
-                        obj.size,
-                        obj.uploaded,
-                        start,
-                        end,
-                        duration,
-                        codec,
-                        status,
-                        reason,
-                        generation,
-                        note,
-                    ),
-                )
             if not next_cursor:
                 con.execute(
                     "UPDATE recordings SET status='missing',reason='No longer in storage' WHERE camera_id=? AND generation<>?",

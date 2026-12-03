@@ -129,3 +129,58 @@ def test_upgrade_restarts_partial_scan_before_marking_parser_current(settings, a
     store.page = page
     run_index(settings, store, NOW + 60)
     assert rows(settings)[0]["status"] == "ready"
+
+
+def test_first_completed_probe_is_visible_before_next_remote_read(settings, archive, monkeypatch):
+    store, add = archive
+    older = add("camera/e330/Older_00_20261203100000.mp4", uploaded=NOW - 120)
+    newer = add("camera/e330/Newer_00_20261203100008.mp4", uploaded=NOW - 60)
+    from camera_control import indexer
+    original = indexer.probe_mp4
+    visited = []
+
+    def probe(store, obj, budget):
+        visited.append(obj.key)
+        if obj.key == older.key:
+            # A different DB connection can serve the first clip while a later
+            # remote request is blocked/failing. No footage needs downloading.
+            assert [r["object_key"] for r in rows(settings)] == [newer.key]
+            raise StoreUnavailable()
+        return original(store, obj, budget)
+
+    monkeypatch.setattr(indexer, "probe_mp4", probe)
+    run_index(settings, store, NOW)
+    assert visited == [newer.key, older.key]
+    assert rows(settings)[0]["status"] == "ready"
+
+
+def test_remote_metadata_probes_have_bounded_parallelism(settings, archive, monkeypatch):
+    import threading
+    import time
+    from camera_control import indexer
+
+    store, add = archive
+    settings.backend = "b2"  # Local fixtures exercise the remote scheduling path.
+    for i in range(12):
+        add(f"camera/e330/Room_{i}_20261203100000.mp4")
+    original = indexer.probe_mp4
+    active = maximum = 0
+    lock = threading.Lock()
+
+    def probe(*args):
+        nonlocal active, maximum
+        with lock:
+            active += 1
+            maximum = max(maximum, active)
+        try:
+            time.sleep(0.02)
+            return original(*args)
+        finally:
+            with lock:
+                active -= 1
+
+    monkeypatch.setattr(indexer, "probe_mp4", probe)
+    run_index(settings, store, NOW)
+    assert 1 < maximum <= 4
+    assert len(rows(settings)) == 12
+    assert all(r["status"] == "ready" for r in rows(settings))

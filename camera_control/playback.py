@@ -328,7 +328,7 @@ class Playback:
             length = min(row["end"], s["end"]) - row["start"] - offset
         identity = json.dumps(
             [
-                5,
+                6,
                 row["object_key"],
                 row["etag"],
                 row["size"],
@@ -484,6 +484,14 @@ class Playback:
                     seconds = None
             if not segments:
                 raise PlaybackError("empty_generated_stream")
+            # Some camera MP4s declare a slightly longer track than their
+            # remuxed packets (observed below one second). Use emitted media
+            # duration for the UTC end instead of rejecting an otherwise valid
+            # clip or pretending the missing tail contains video. Larger
+            # discrepancies still fail the assembly validation.
+            emitted = sum(segment["duration"] for segment in segments)
+            if abs(emitted - (adjusted["end"] - adjusted["start"])) <= 1:
+                adjusted["end"] = adjusted["start"] + emitted
             if compact and copy:
                 elapsed, retained, first = row["start"], [], None
                 for segment in segments:

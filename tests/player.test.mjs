@@ -408,3 +408,21 @@ test("settled paused players do not redraw; buffering still recovers", () => {
   assert.equal(player.waiting, false);
   assert.equal(updates, 1);
 });
+
+
+test("ended media with no future data cannot freeze or replay at a file boundary", () => {
+  const { player, panes } = fixture();
+  player.time = 109.9;
+  player.playing = true;
+  Object.assign(panes[0].video, { currentTime: 10, ended: true, readyState: 2, paused: true });
+  panes[0].video.play = () => { throw Error("Must not replay an ended clip"); };
+  panes[1].video.currentTime = 5.9;
+  player.sync();
+  assert.equal(player.waiting, false);
+  assert.equal(panes[0].video.currentTime, 10);
+  player.lastTick -= 200;
+  player.tick();
+  assert.ok(player.time >= 110);
+  assert.equal(player.playing, true);
+  assert.equal(player.waiting, false);
+});

@@ -260,14 +260,19 @@ export class ArchivePlayer {
         continue;
       }
       const v = p.video;
+      // An ended HLS element can drop to HAVE_CURRENT_DATA just before the
+      // shared UTC clock reaches its endpoint. It cannot buffer more data;
+      // hold its final frame while the clock crosses into the next run.
+      p.endedTail = !force && v.ended && run.end - this.time <= 0.5;
       if (
+        !p.endedTail &&
         v.readyState >= 1 &&
         !v.seeking &&
         (force || Math.abs(v.currentTime - position) > 0.35)
       )
         v.currentTime = position;
       v.playbackRate = this.speed;
-      const ready = v.readyState >= 3 && !v.seeking;
+      const ready = p.endedTail || (v.readyState >= 3 && !v.seeking);
       waiting ||= !ready;
       this.overlay(p, ready ? "" : "Buffering…");
     }
@@ -284,7 +289,7 @@ export class ArchivePlayer {
       }
     } else this.bufferSince = null;
     for (const p of present) {
-      if (this.playing && !waiting && !p.failed) {
+      if (this.playing && !waiting && !p.failed && !p.endedTail) {
         if (p.video.paused && !p.playPromise) {
           p.playPromise = p.video
             .play()

@@ -362,3 +362,19 @@ def test_twelve_camera_windows_trim_cache_and_keep_non_keyframe_seeks(
         assert cached["state"] == "ready"
     finally:
         manager.close()
+
+
+def test_small_camera_duration_overstatement_uses_actual_media_end(settings, real_archive):
+    from camera_control.db import connect
+
+    with connect(settings) as con:
+        con.execute("UPDATE recordings SET end=end+0.67, duration=duration+0.67")
+    manager = Playback(settings, real_archive)
+    try:
+        result = wait(manager, manager.create(["e330"], 1796310000)["id"])
+        assert result["state"] == "ready", result
+        first = result["cameras"]["e330"][0]["parts"][0]
+        # The 0.67s overstatement must not become invented video coverage.
+        assert first["end"] - first["start"] == pytest.approx(8, abs=0.1)
+    finally:
+        manager.close()

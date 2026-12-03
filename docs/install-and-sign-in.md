@@ -28,6 +28,6 @@ Do not treat Google's test-user list as the authorization boundary: basic identi
 
 ## Validation boundary
 
-Automated tests cover signed-token verification, state expiry/replay/browser binding, wrong account/unverified email/nonce/authorized party, callback failures, password-session rejection and allowlist removal. Completing an actual Google login and installing on a physical iPhone still require the real OAuth client and deployed HTTPS app.
+Automated tests cover signed-token verification, state expiry/replay/browser binding, wrong account/unverified email/nonce/authorized party, callback failures, password-session rejection and allowlist removal. A live deployment has completed the Google login flow successfully. Installing and returning from Google sign-in on a physical iPhone remain untested.
 
 References: [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect), [Google app states](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview), [MDN installability](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
