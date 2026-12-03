@@ -13,73 +13,176 @@ class ProbeLimit(ProbeError):
 
 
 def probe_mp4(store, obj, budget=262144):
-    """Read box headers and timing fields; skip media payload and large indexes."""
-    remaining, calls, movie_duration, codec = budget, 0, None, None
+    """Bounded header-only probe, including Reolink fragmented MP4 timing."""
+    remaining, calls = budget, 0
+    cache = []
+    tracks, defaults, fragments = {}, {}, {}
+    movie_duration, codec = None, None
+    saw_ftyp = saw_moov = False
 
     def read(offset, length):
         nonlocal remaining, calls
         if length < 0 or offset < 0 or offset + length > obj.size:
             raise ProbeError("Truncated MP4")
-        remaining -= length
-        calls += 1
-        if remaining < 0 or calls > 256:
+        for start, data in reversed(cache):
+            if start <= offset and offset + length <= start + len(data):
+                return data[offset - start : offset - start + length]
+        if length > remaining or calls >= 256:
             raise ProbeLimit("Metadata probe limit reached")
-        stream = store.read(obj.key, offset, offset + length - 1, obj.etag)
+        # A small read-ahead covers a whole fragment header with one ranged read.
+        # Tiny explicitly supplied budgets retain exact reads for ordinary MP4s.
+        amount = min(
+            max(length, 1024 if budget >= 262144 else length),
+            remaining,
+            obj.size - offset,
+        )
+        stream = store.read(obj.key, offset, offset + amount - 1, obj.etag)
         try:
-            data = stream.read(length)
+            data = bytearray()
+            while len(data) < amount:
+                chunk = stream.read(amount - len(data))
+                if not chunk:
+                    break
+                data.extend(chunk)
         finally:
             stream.close()
-        if len(data) != length:
+        remaining -= amount
+        calls += 1
+        if len(data) != amount:
             raise ProbeError("Truncated MP4")
-        return data
+        cache.append((offset, bytes(data)))
+        return bytes(data[:length])
 
-    saw_ftyp, saw_moov = False, False
-
-    def boxes(begin, end, depth=0):
-        nonlocal movie_duration, codec, saw_ftyp, saw_moov
-        if depth > 8:
-            raise ProbeLimit("Nested metadata limit reached")
+    def boxes(begin, end):
         pos = begin
+        count = 0
         while pos < end:
-            if end - pos < 8:
+            count += 1
+            if count > 10000 or end - pos < 8:
                 raise ProbeError("Invalid box boundary")
-            head = read(pos, 8)
-            size, kind = struct.unpack(">I4s", head)
+            size, kind = struct.unpack(">I4s", read(pos, 8))
             header = 8
             if size == 1:
-                size = struct.unpack(">Q", read(pos + 8, 8))[0]
+                size = int.from_bytes(read(pos + 8, 8), "big")
                 header = 16
             elif size == 0:
                 size = end - pos
             if size < header or pos + size > end:
                 raise ProbeError("Invalid box size")
-            payload, available = pos + header, size - header
-            if kind == b"ftyp" and depth == 0:
-                saw_ftyp = True
-            if kind == b"moov" and depth == 0:
-                saw_moov = True
-            if kind in {b"moov", b"trak", b"mdia", b"minf", b"stbl"}:
-                boxes(payload, pos + size, depth + 1)
-            elif kind == b"mvhd":
-                p = read(payload, min(available, 32))
-                if not p or p[0] not in {0, 1}:
-                    raise ProbeError("Unknown movie header")
-                off = 20 if p[0] == 1 else 12
-                width = 8 if p[0] == 1 else 4
-                if len(p) < off + 4 + width:
-                    raise ProbeError("Truncated movie timing")
-                scale = int.from_bytes(p[off : off + 4], "big")
-                ticks = int.from_bytes(p[off + 4 : off + 4 + width], "big")
-                if not scale or ticks in {0, 2 ** (width * 8) - 1}:
-                    raise ProbeError("Unknown duration")
-                movie_duration = ticks / scale
-            elif kind == b"stsd" and available >= 16:
-                fmt = read(payload, 16)[12:16].decode("ascii", "replace")
-                if fmt in {"avc1", "avc3", "hvc1", "hev1", "av01", "vp09"}:
-                    codec = fmt
+            yield kind, pos + header, pos + size
             pos += size
 
-    boxes(0, obj.size)
+    def timing(payload, end):
+        version = read(payload, 1)[0]
+        if version not in (0, 1):
+            raise ProbeError("Unknown timing version")
+        off, width = (20, 8) if version else (12, 4)
+        if payload + off + 4 + width > end:
+            raise ProbeError("Truncated timing")
+        scale = int.from_bytes(read(payload + off, 4), "big")
+        ticks = int.from_bytes(read(payload + off + 4, width), "big")
+        return scale, ticks if ticks != 2 ** (width * 8) - 1 else 0
+
+    def metadata(begin, end, track=None, depth=0):
+        nonlocal movie_duration, codec
+        if depth > 8:
+            raise ProbeLimit("Nested metadata limit reached")
+        for kind, a, b in boxes(begin, end):
+            if kind == b"trak":
+                t = {}
+                metadata(a, b, t, depth + 1)
+                if "id" in t:
+                    tracks[t["id"]] = t
+            elif kind in (b"mdia", b"minf", b"stbl", b"mvex"):
+                metadata(a, b, track, depth + 1)
+            elif kind == b"mvhd":
+                scale, ticks = timing(a, b)
+                if not scale:
+                    raise ProbeError("Invalid movie timescale")
+                movie_duration = ticks / scale if ticks else None
+            elif kind == b"mdhd" and track is not None:
+                track["scale"], _ = timing(a, b)
+            elif kind == b"tkhd" and track is not None:
+                off = 20 if read(a, 1)[0] == 1 else 12
+                track["id"] = int.from_bytes(read(a + off, 4), "big")
+            elif kind == b"hdlr" and track is not None:
+                track["video"] = read(a + 8, 4) == b"vide"
+            elif kind == b"stsd" and b - a >= 16:
+                fmt = read(a + 12, 4).decode("ascii", "replace")
+                if fmt in {"avc1", "avc3", "hvc1", "hev1", "av01", "vp09"}:
+                    codec = fmt
+            elif kind == b"trex" and b - a >= 20:
+                tid = int.from_bytes(read(a + 4, 4), "big")
+                defaults[tid] = int.from_bytes(read(a + 12, 4), "big")
+
+    def fragment(begin, end):
+        for kind, a, b in boxes(begin, end):
+            if kind != b"traf":
+                continue
+            tid, base, default, spans = None, None, None, []
+            for k, p, q in boxes(a, b):
+                if k == b"tfhd":
+                    flags = int.from_bytes(read(p, 4), "big") & 0xFFFFFF
+                    tid = int.from_bytes(read(p + 4, 4), "big")
+                    off = p + 8 + (8 if flags & 1 else 0) + (4 if flags & 2 else 0)
+                    if flags & 8:
+                        default = int.from_bytes(read(off, 4), "big")
+                elif k == b"tfdt":
+                    version = read(p, 1)[0]
+                    if version not in (0, 1):
+                        raise ProbeError("Unknown fragment timing")
+                    base = int.from_bytes(read(p + 4, 8 if version else 4), "big")
+                elif k == b"trun":
+                    spans.append((p, q))
+            if tid is None or tid not in tracks:
+                raise ProbeError("Unknown fragment track")
+            duration = 0
+            for p, q in spans:
+                flags = int.from_bytes(read(p, 4), "big") & 0xFFFFFF
+                count = int.from_bytes(read(p + 4, 4), "big")
+                if count > 1000000:
+                    raise ProbeLimit("Fragment sample limit")
+                offset = p + 8 + (4 if flags & 1 else 0) + (4 if flags & 4 else 0)
+                stride = sum(4 for flag in (0x100, 0x200, 0x400, 0x800) if flags & flag)
+                if offset + stride * count > q:
+                    raise ProbeError("Truncated sample table")
+                if flags & 0x100:
+                    raw = read(offset, stride * count)
+                    duration += sum(
+                        int.from_bytes(raw[i * stride : i * stride + 4], "big")
+                        for i in range(count)
+                    )
+                else:
+                    per_sample = default if default is not None else defaults.get(tid)
+                    if not per_sample:
+                        raise ProbeError("Unknown sample duration")
+                    duration += per_sample * count
+            if duration <= 0:
+                raise ProbeError("Empty fragment")
+            prior = fragments.get(tid)
+            if base is None:
+                base = prior[1] if prior else 0
+            if prior and base < prior[1] - 1:
+                raise ProbeError("Nonmonotonic fragment timing")
+            fragments[tid] = (prior[0] if prior else base, base + duration)
+
+    for kind, a, b in boxes(0, obj.size):
+        if kind == b"ftyp":
+            saw_ftyp = True
+        elif kind == b"moov":
+            saw_moov = True
+            metadata(a, b)
+        elif kind == b"moof":
+            fragment(a, b)
+    if fragments:
+        lengths = [
+            (end - start) / tracks[tid]["scale"]
+            for tid, (start, end) in fragments.items()
+            if tracks[tid].get("video") and tracks[tid].get("scale")
+        ]
+        if not lengths:
+            raise ProbeError("Missing fragmented video timing")
+        movie_duration = max(lengths)
     if (
         not saw_ftyp
         or not saw_moov

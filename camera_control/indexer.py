@@ -8,11 +8,26 @@ from .storage import MissingObject, ObjectChanged, StoreUnavailable
 
 def index_camera(settings, store, camera, now):
     cid = camera["id"]
+    probe_identity = "2:" + camera["timezone"]
     with connect(settings) as con:
+        version = con.execute(
+            "SELECT value FROM state WHERE key=?", ("probe:" + cid,)
+        ).fetchone()
+        current_probe = version and version[0] == probe_identity
         scan = con.execute("SELECT * FROM scans WHERE camera_id=?", (cid,)).fetchone()
         generation = scan["generation"] if scan and scan["cursor"] else uuid.uuid4().hex
         cursor = scan["cursor"] if scan else None
         completed = scan["completed"] if scan else None
+        scan_probe = con.execute(
+            "SELECT value FROM state WHERE key=?", ("scan-probe:" + cid,)
+        ).fetchone()
+        if cursor and (not scan_probe or scan_probe[0] != probe_identity):
+            # A resumed scan may contain pages parsed by an older implementation.
+            cursor, generation = None, uuid.uuid4().hex
+        con.execute(
+            "INSERT INTO state VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            ("scan-probe:" + cid, probe_identity),
+        )
     for _ in range(settings.scan_pages):
         objects, next_cursor = store.page(camera["prefix"], cursor)
         updates = []
@@ -25,6 +40,7 @@ def index_camera(settings, store, camera, now):
                 ).fetchone()
             if (
                 old
+                and current_probe
                 and old["etag"] == obj.etag
                 and old["size"] == obj.size
                 and old["status"] not in {"incomplete", "missing"}
@@ -94,6 +110,10 @@ def index_camera(settings, store, camera, now):
                     (cid, generation),
                 )
                 completed = now
+                con.execute(
+                    "INSERT INTO state VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    ("probe:" + cid, probe_identity),
+                )
             con.execute(
                 """INSERT INTO scans VALUES(?,?,?,?,?,NULL) ON CONFLICT(camera_id) DO UPDATE SET
                 generation=excluded.generation,cursor=excluded.cursor,completed=excluded.completed,

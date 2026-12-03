@@ -174,3 +174,29 @@ def test_synchronized_cameras_share_utc_window(settings, archive):
     ).json
     assert a["start"] == b["start"] and a["end"] == b["end"]
     assert a["clips"][0]["start"] == b["clips"][0]["start"]
+
+
+def test_time_jump_respects_camera_timezone_and_dst(web):
+    client, _, _ = web
+    login(client)
+    assert call(client, "/api/cameras/e330/moment?date=2026-12-03&time=10:00:10").json[
+        "times"
+    ] == [1796310010]
+    assert (
+        len(
+            call(client, "/api/cameras/e330/moment?date=2026-11-01&time=01:30").json[
+                "times"
+            ]
+        )
+        == 2
+    )
+    assert (
+        call(client, "/api/cameras/e330/moment?date=2026-03-08&time=02:30").status_code
+        == 400
+    )
+    assert (
+        call(
+            client, "/api/cameras/e330/moment?date=2026-12-03&time=10:00%2B03:00"
+        ).status_code
+        == 400
+    )

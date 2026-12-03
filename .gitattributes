@@ -1,0 +1,5 @@
+# Reproducibly bundled third-party assets; whitespace inside template literals is meaningful.
+camera_control/static/components.js -whitespace linguist-generated=true
+camera_control/static/components.css linguist-generated=true
+camera_control/static/icons.js linguist-generated=true
+camera_control/static/hls.light.min.js linguist-vendored=true

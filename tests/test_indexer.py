@@ -94,3 +94,38 @@ def test_scope_and_symlink(settings, archive, tmp_path):
     link.symlink_to(external)
     with pytest.raises(ValueError):
         store.head("camera/e330/link.mp4")
+
+
+def test_parser_upgrade_revisits_unchanged_rejected_metadata(settings, archive):
+    store, add = archive
+    add()
+    run_index(settings, store, NOW)
+    with connect(settings) as con:
+        con.execute("UPDATE recordings SET status='corrupt', duration=NULL")
+        con.execute(
+            "UPDATE state SET value='1:America/New_York' WHERE key='probe:e330'"
+        )
+    run_index(settings, store, NOW + 60)
+    assert rows(settings)[0]["status"] == "ready"
+    assert rows(settings)[0]["duration"] == 8
+
+
+def test_upgrade_restarts_partial_scan_before_marking_parser_current(settings, archive):
+    store, add = archive
+    add()
+    run_index(settings, store, NOW)
+    with connect(settings) as con:
+        con.execute("UPDATE recordings SET status='corrupt', duration=NULL")
+        con.execute("UPDATE scans SET cursor='old-page' WHERE camera_id='e330'")
+        con.execute(
+            "UPDATE state SET value='old' WHERE key IN ('probe:e330','scan-probe:e330')"
+        )
+    original = store.page
+
+    def page(prefix, cursor=None, limit=100):
+        assert cursor is None, "Parser upgrades must restart at the first page"
+        return original(prefix, cursor, limit)
+
+    store.page = page
+    run_index(settings, store, NOW + 60)
+    assert rows(settings)[0]["status"] == "ready"

@@ -1,6 +1,6 @@
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from flask import Flask, Response, g, jsonify, request, send_from_directory
@@ -10,6 +10,7 @@ from .config import Settings
 from .db import initialize, connect
 from .health import status, send, state_set
 from .media import day_bounds, timeline
+from .playback import Playback, PlaybackError
 from .storage import make_store, MissingObject, ObjectChanged, StoreUnavailable
 
 
@@ -39,6 +40,8 @@ def create_app(settings=None, store=None):
     app = Flask(__name__, static_folder=None)
     app.config.update(MAX_CONTENT_LENGTH=4096, MAX_FORM_MEMORY_SIZE=4096)
     static = Path(__file__).parent / "static"
+    playback = Playback(settings, store)
+    app.extensions["playback"] = playback
 
     @app.before_request
     def guard():
@@ -195,6 +198,29 @@ def create_app(settings=None, store=None):
         result.update(timezone=tz, mode=camera.get("mode", "continuous"))
         return jsonify(result)
 
+    @app.get("/api/cameras/<cid>/moment")
+    def moment(cid):
+        camera = get_camera(cid)
+        if not camera:
+            return jsonify(error="unknown_camera"), 404
+        try:
+            naive = datetime.fromisoformat(
+                request.args.get("date", "") + "T" + request.args.get("time", "")
+            )
+            if naive.tzinfo is not None:
+                raise ValueError()
+            zone = ZoneInfo(camera["timezone"])
+            choices = set()
+            for fold in (0, 1):
+                stamp = naive.replace(tzinfo=zone, fold=fold).timestamp()
+                if datetime.fromtimestamp(stamp, zone).replace(tzinfo=None) == naive:
+                    choices.add(stamp)
+            if not choices:
+                return jsonify(error="time_does_not_exist_on_this_date"), 400
+            return jsonify(times=sorted(choices))
+        except (ValueError, OverflowError):
+            return jsonify(error="invalid_time"), 400
+
     def media(rid, download=False):
         with connect(settings) as con:
             r = con.execute("SELECT * FROM recordings WHERE id=?", (rid,)).fetchone()
@@ -281,5 +307,61 @@ def create_app(settings=None, store=None):
     @app.route("/api/recordings/<int:rid>/download", methods=["GET", "HEAD"])
     def download(rid):
         return media(rid, True)
+
+    @app.post("/api/playback")
+    def start_playback():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify(error="invalid_playback_window"), 400
+        try:
+            result = playback.create(
+                body.get("cameras"),
+                body.get("start"),
+                body.get("replace", True),
+                body.get("quality", "original"),
+            )
+        except ValueError:
+            return jsonify(error="invalid_playback_window"), 400
+        except PlaybackError as exc:
+            return jsonify(error=str(exc)), 503
+        return jsonify(result), 202
+
+    @app.get("/api/playback/<sid>")
+    def playback_status(sid):
+        result = playback.get(sid)
+        return jsonify(result) if result else (jsonify(error="playback_expired"), 410)
+
+    @app.delete("/api/playback/<sid>")
+    def stop_playback(sid):
+        playback.cancel(sid)
+        return jsonify(ok=True)
+
+    @app.get("/api/playback/<sid>/<name>.m3u8")
+    def playback_manifest(sid, name):
+        result = playback.manifest(sid, name + ".m3u8")
+        if result is None:
+            return jsonify(error="playback_expired"), 410
+        return Response(result, mimetype="application/vnd.apple.mpegurl")
+
+    @app.get("/api/playback/<sid>/assets/<key>/<name>")
+    def playback_asset(sid, key, name):
+        stream = playback.asset(sid, key, name)
+        if stream is None:
+            return jsonify(error="playback_expired"), 410
+        token = request.cookies.get(auth.COOKIE)
+
+        def chunks():
+            try:
+                while auth.current_user(settings, token):
+                    chunk = stream.read(65536)
+                    if not chunk:
+                        break
+                    yield chunk
+            finally:
+                stream.close()
+
+        response = Response(chunks(), mimetype="video/mp2t")
+        response.call_on_close(stream.close)
+        return response
 
     return app

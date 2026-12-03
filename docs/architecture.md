@@ -8,15 +8,15 @@
 - Existing retention job → read-only status report → shared-capacity display.
 - Optional worker → notification service and independent liveness monitor.
 
-The interface is buildless JavaScript/CSS. A single Gunicorn process with four threads serves requests. A separate worker runs indexing and health checks. There is no Redis, Postgres, cloud playback token in the browser, or runtime frontend build.
+The interface is JavaScript/CSS with locally bundled Web Awesome components, Lucide icons and HLS.js. `npm run build` reproducibly rebuilds the selected vendored dependencies; deployment requires no Node runtime. A single Gunicorn process with four threads serves requests. A separate worker runs indexing and health checks. There is no Redis, Postgres, cloud playback token in the browser, or runtime frontend build.
 
-Resource limits in deploy templates are ceilings, not measured promises: web 256 MB, worker 192 MB, modest CPU quotas. They do not reserve memory or guarantee room alongside the upload container. Measure total RSS, swap and ingestion latency before public cutover on a 1 GB host. MP4 reads use at most 256 KiB and 256 requests per new object; playback streams 64 KiB chunks without full-file downloads. Large `mdat` and sample-index boxes are skipped. Unexpected metadata is flagged for inspection instead of triggering unbounded parsing.
+Resource limits in deploy templates are ceilings, not measured promises: web 256 MB, worker 192 MB, modest CPU quotas. They do not reserve memory or guarantee room alongside the upload container. Measure total RSS, swap and ingestion latency before public cutover on a 1 GB host. MP4 reads use at most 256 KiB and 256 requests per new object; original byte serving streams 64 KiB chunks. HLS preparation downloads bounded source files to private temporary disk and removes them after conversion. Large `mdat` and sample-index boxes are skipped. Unexpected metadata is flagged for inspection instead of triggering unbounded parsing.
 
 ## Index lifecycle
 
 Each camera has a unique `camera/<id>/` prefix and explicit IANA timezone. A single OS file lock prevents overlapping index workers. Each bounded iteration handles at most four pages of 100 objects per camera, persisting a continuation token and scan generation after every page. A failed page leaves committed earlier pages intact. Only a successfully completed full scan marks unseen objects missing. Scans repeat rather than relying on filename ordering, so late uploads behind a previous key high-water mark are eventually found.
 
-Unchanged ETag/size objects reuse parsed metadata. Newly completed objects wait 30 seconds before probing. MP4 headers provide duration; B2 modification time supplies upload freshness only. Filename dates provide recording start. The verified filename pattern is `Label_00_YYYYMMDDHHMMSS.mp4`. Other names with an unambiguous 14-digit start timestamp work; names without one are withheld from the timeline with an inspection warning.
+Unchanged ETag/size objects reuse parsed metadata only when the parser version and camera timezone also match. Fragmented MP4 duration is derived from track timing, fragment defaults and sample durations, including files with a zero initial movie duration. Newly completed objects wait 30 seconds before probing. MP4 headers provide duration; B2 modification time supplies upload freshness only. Filename dates provide recording start. The verified filename pattern is `Label_00_YYYYMMDDHHMMSS.mp4`. Other names with an unambiguous 14-digit start timestamp work; names without one are withheld from the timeline with an inspection warning.
 
 States: `ready`, `incomplete`, `corrupt` (header parse failed), `timestamp_unknown`, `unindexed` (safe parsing limit), `missing`. This classification is metadata only, not a storage move or destructive quarantine. A codec name is reported but browser decode support is not guaranteed. Schema version 1 is initialized idempotently; unknown schema versions are refused. Future migrations must be explicit and backed up.
 
@@ -52,12 +52,23 @@ All `/api/*` routes except login require an opaque authenticated session. Same-o
 | GET `/api/status` | Cameras, shared-capacity report, health and notification state |
 | GET `/api/cameras/<id>/days` | Available recording dates in the camera timezone |
 | GET `/api/cameras/<id>/timeline?date=YYYY-MM-DD&tz=IANA` | Clips, gaps, exact day bounds, covered duration |
+| GET `/api/cameras/<id>/moment?date=...&time=...` | Resolve a local time without silently choosing a DST fold |
+| POST `/api/playback` | Prepare a bounded UTC window for up to two cameras |
+| GET/DELETE `/api/playback/<session>` | Poll or cancel preparation |
+| GET `/api/playback/<session>/<playlist>.m3u8` | Authenticated stitched HLS manifest |
+| GET `/api/playback/<session>/assets/<key>/<segment>` | Authenticated cached segment |
 | GET/HEAD `/api/recordings/<id>/stream` | Authenticated byte-range MP4 |
 | GET/HEAD `/api/recordings/<id>/download` | Exact original download |
 | POST `/api/health/test-alert` | Explicit test send, limited to once per minute |
 
-## Synchronized comparison
+## Shared playback and preparation
 
-The optional sync view renders the active camera and one selected comparison camera. Both query the same UTC day window even if their configured camera timezones differ. The main camera controls play/pause, seek and speed; the comparison camera is muted. Each comparison frame is located by its recording timestamp and clip offset, not by clip index or filename order. Drift beyond 350 ms is corrected on playback updates. This is approximate timestamp synchronization, not frame-accurate evidence synchronization: inaccurate camera clocks and network/decoder delays still matter.
+An independent UTC clock drives up to two video elements. Neither camera is the master. Each clip maps wall-clock time to its position in the backend playlist; file boundaries remain inside HLS, with discontinuities when needed. Timestamp alignment is approximate, not frame-accurate evidence synchronization: camera clock errors still matter.
 
-Missing comparison footage gets an explicit overlay, rather than holding an old frame as if it were current. If the main camera has a gap, its existing explicit pause/jump behavior governs the shared playback. Scrubbing to a gap still shows the comparison camera's frame if available. Switching off sync releases its video source. Two decoders/streams is the initial hard bound; a larger grid requires measurement and an intentional resource-policy change. No transcoding or additional footage storage is needed.
+One shared play/pause, speed, volume and audio-source selector control both panes. A camera gap shows an overlay, pauses that pane and lets the clock and any other camera continue. A covered stream that buffers freezes the clock and both videos until ready. Drift beyond 350 ms is corrected. Offline and hidden-tab transitions pause playback; reconnection preserves the chosen time and asks for Play. Split, stacked and focus layouts do not reload media.
+
+Preparation is serialized in one background worker and one FFmpeg process. The web server must use **one Gunicorn process**, because preparation sessions and cache pins are process-local. The worker indexes independently. Sessions last ten minutes, with two sessions maximum (current and prefetch). Each request covers 120 seconds and up to 32 intersecting files per camera. A file can extend beyond that window. Cached H.264/economy clips can be reused after a seek; a HEAD/ETag check still verifies their sources. Prefetch starts 30 seconds before a window boundary. Crossing windows reattaches a prepared playlist and can rebuffer; the implementation does not promise seamless playback under every network condition.
+
+Original-quality H.264 video is stream-copied into MPEG-TS HLS; audio is normalized to AAC. Other video codecs are converted only for the requested window. Low-bandwidth mode converts a whole clip of at most ten minutes to H.264, maximum 480 pixels high, 12 fps and a 700 kbit/s video rate target, with 64 kbit/s AAC. It is explicit selection, not automatic adaptive streaming. Whole-clip conversion allows cached reuse across seeks but adds first-use latency. No output is uploaded to B2.
+
+Limits: 256 MB per source; 256 MB per converted file; 512 MB persistent derivative cache; a 120-second preparation deadline; one FFmpeg thread; disk headroom check; obsolete work cancellation; LRU eviction of unpinned derivatives. Temporary source/output space is additional to the cache ceiling. Browser HLS buffers are limited to roughly 30 seconds/16 MB per stream. These bounds protect ingestion but are not proof that a 1 GB server can sustain every real recording; benchmark before cutover. Original downloads remain available when preparation cannot fit its limits.

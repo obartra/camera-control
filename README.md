@@ -25,8 +25,8 @@ To regenerate, use a fresh directory, e.g. `python scripts/generate_demo.py --di
 
 - Authenticated metadata, streaming and original downloads; durable, revocable sessions.
 - Camera/date selection, timezone labels, playback speed, ±10-second seek, next/previous clip, keyboard/touch timeline seeking, zoom and pan.
-- Optional synchronized comparison of two cameras at the same UTC recording time, with one shared playhead and muted comparison audio. Larger grids are deferred until server/device performance is measured.
-- Adjacent playback continues automatically. A gap longer than three seconds pauses playback and offers a deliberate jump.
+- Synchronized comparison of two cameras with a shared UTC clock, play/pause, speed and volume; choose one audio source. Split, stacked and focus layouts use compact Web Awesome controls and Lucide icons.
+- The backend stitches adjacent files into authenticated HLS playlists. Genuine gaps are shown per camera while the shared clock and any available camera continue. Buffering a covered camera pauses both streams together.
 - UTC timeline calculations with 23/25-hour local days; ambiguous filename timestamps are labeled or withheld rather than invented.
 - Read-only B2 adapter, restart-safe paginated indexing, bounded MP4 header reads, and missing-object reconciliation.
 - HTTP single-range and suffix-range playback; missing clips return 410, changed clips 409, transient storage failures 503.
@@ -52,6 +52,9 @@ Run production with the supplied systemd units or optional Docker configuration,
 
 ```sh
 pytest -q
+npm ci --ignore-scripts
+npm run build
+npm test
 node --check camera_control/static/app.js
 ```
 
@@ -62,5 +65,6 @@ See [verification notes](docs/verification.md) for the test scope and browser ch
 - This is archive playback, not a live camera connection or a replacement for Reolink's native SD/NVR playback.
 - Production playback, resource usage on the small VPS, actual iPhone Safari, push delivery, and an independent server-outage alert require an approved integration test.
 - File-header validation is not a full video-integrity scan. Unsupported metadata, codecs, and uncertain timestamps are reported without modifying the original.
-- H.264 sample playback is verified; other codecs depend on the browser. No transcoding runs automatically.
+- Original-quality H.264 video is repackaged without video re-encoding. Other codecs use a bounded compatibility conversion. Optional 480p/12 fps playback derivatives are cached locally; original cloud recordings remain untouched.
+- Preparation windows are bounded and prefetched, but crossing a window or a real gap can briefly rebuffer. First-time low-bandwidth conversion can be slow on the small server; this is not adaptive bitrate streaming.
 - No camera/router control, reboots, firmware changes, cloud deletion controls, or retention replacement are included.

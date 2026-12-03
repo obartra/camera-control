@@ -1,0 +1,352 @@
+// UTC is the playback authority. Neither camera's video element owns the clock.
+export function mediaTime(run, utc) {
+  const part = run.parts.find((p) => p.start <= utc && utc < p.end);
+  if (!part) return null;
+  return (
+    part.media_start +
+    ((utc - part.start) / (part.end - part.start)) *
+      (part.media_end - part.media_start)
+  );
+}
+export function runAt(runs, utc) {
+  return runs?.find((r) => r.start <= utc && utc < r.end) || null;
+}
+export class ArchivePlayer {
+  constructor({ api, panes, update, message }) {
+    Object.assign(this, { api, panes, update, message });
+    this.time = 0;
+    this.playing = false;
+    this.speed = 1;
+    this.volume = 0.7;
+    this.audio = "muted";
+    this.quality = "original";
+    this.bufferSince = null;
+    this.slowNotified = false;
+    this.generation = 0;
+    this.lastTick = performance.now();
+    this.timer = setInterval(() => this.tick(), 100);
+    this.waiting = false;
+  }
+  configure(ids, end) {
+    this.ids = ids;
+    this.end = end;
+    this.panes.forEach((p, i) => {
+      p.cid = ids[i];
+    });
+    this.applyAudio();
+  }
+  release(p) {
+    p.hls?.destroy();
+    p.hls = null;
+    p.run = null;
+    p.failed = false;
+    p.video.pause();
+    p.video.removeAttribute("src");
+    p.video.load();
+  }
+  reset() {
+    this.generation++;
+    this.controller?.abort();
+    this.controller = null;
+    this.prefetchController?.abort();
+    this.prefetchController = null;
+    for (const session of [this.window, this.ahead]) {
+      if (session) this.cancel(session.id);
+    }
+    this.window = this.ahead = null;
+    this.prefetching = false;
+    this.preparing = false;
+    this.bufferSince = null;
+    this.slowNotified = false;
+    this.playing = false;
+    this.panes.forEach((p) => this.release(p));
+  }
+  cancel(id) {
+    this.api(`/api/playback/${id}`, { method: "DELETE" }).catch(() => {});
+  }
+  async prepare(start, replace, signal) {
+    let session;
+    try {
+      session = await this.api("/api/playback", {
+        method: "POST",
+        signal,
+        body: JSON.stringify({
+          cameras: this.ids,
+          start,
+          replace,
+          quality: this.quality,
+        }),
+      });
+      while (["preparing", "processing"].includes(session.state)) {
+        await new Promise((resolve, reject) => {
+          const abort = () => {
+            clearTimeout(timer);
+            reject(new DOMException("Aborted", "AbortError"));
+          };
+          const timer = setTimeout(() => {
+            signal.removeEventListener("abort", abort);
+            resolve();
+          }, 250);
+          signal.addEventListener("abort", abort, { once: true });
+          if (signal.aborted) abort();
+        });
+        session = await this.api(`/api/playback/${session.id}`, { signal });
+      }
+      if (session.state !== "ready")
+        throw new Error(session.error || "preparation_failed");
+      session.received = performance.now();
+      return session;
+    } catch (err) {
+      if (session) this.cancel(session.id);
+      throw err;
+    }
+  }
+  async seek(time, play = this.playing) {
+    const target = Math.max(0, time);
+    // Seeking an empty time must not silently jump back to the last recording.
+    play = play && target < this.end;
+    this.time = target;
+    this.playing = play;
+    this.lastTick = performance.now();
+    this.panes.forEach((p) => p.video.pause());
+    if (
+      this.window &&
+      target >= this.window.start &&
+      target < this.window.end &&
+      performance.now() - this.window.received < 500000
+    ) {
+      this.sync(true);
+      this.emit();
+      return;
+    }
+    this.reset();
+    this.time = target;
+    this.playing = play;
+    this.preparing = true;
+    this.waiting = true;
+    const generation = this.generation;
+    const controller = (this.controller = new AbortController());
+    this.emit();
+    this.panes
+      .filter((p) => p.cid)
+      .forEach((p) => this.overlay(p, "Preparing playback…"));
+    try {
+      const result = await this.prepare(target, true, controller.signal);
+      if (generation !== this.generation) {
+        this.cancel(result.id);
+        return;
+      }
+      this.window = result;
+      this.preparing = false;
+      this.lastTick = performance.now();
+      this.sync(true);
+      this.emit();
+    } catch (err) {
+      if (generation !== this.generation || err.name === "AbortError") return;
+      this.preparing = false;
+      this.playing = false;
+      this.message(
+        `Playback could not be prepared (${err.message.replaceAll("_", " ")}). Press Play to retry.`,
+      );
+      this.panes
+        .filter((p) => p.cid)
+        .forEach((p) => this.overlay(p, "Playback unavailable"));
+      this.emit();
+    }
+  }
+  setPlaying(value) {
+    if (
+      value &&
+      (!this.window ||
+        performance.now() - this.window.received > 500000 ||
+        this.panes.some((p) => p.failed))
+    ) {
+      this.window = null;
+      return this.seek(this.time, true);
+    }
+    this.playing = value;
+    this.lastTick = performance.now();
+    this.sync();
+    this.emit();
+  }
+  setSpeed(value) {
+    this.speed = value;
+    this.lastTick = performance.now();
+    this.sync();
+  }
+  applyAudio() {
+    for (const p of this.panes) {
+      p.video.muted = this.audio !== p.cid;
+      p.video.volume = this.volume;
+    }
+  }
+  overlay(p, text) {
+    p.overlay.hidden = !text;
+    p.overlay.textContent = text;
+  }
+  attach(p, run, position) {
+    this.release(p);
+    p.run = run;
+    this.applyAudio();
+    const fail = () => {
+      p.failed = true;
+      this.playing = false;
+      this.overlay(p, "Stream unavailable. Press Play to retry.");
+      this.message(
+        "A stream could not play. Press Play to rebuild playback, or download the original.",
+      );
+      this.emit();
+    };
+    p.video.onerror = fail;
+    if (globalThis.Hls?.isSupported()) {
+      const hls = (p.hls = new globalThis.Hls({
+        enableWorker: false,
+        startPosition: position,
+        maxBufferLength: 20,
+        maxMaxBufferLength: 30,
+        backBufferLength: 10,
+        maxBufferSize: 16000000,
+      }));
+      hls.on(globalThis.Hls.Events.ERROR, (_, detail) => {
+        if (detail.fatal && p.hls === hls) fail();
+      });
+      hls.loadSource(run.url);
+      hls.attachMedia(p.video);
+    } else if (p.video.canPlayType("application/vnd.apple.mpegurl")) {
+      p.video.src = run.url;
+      p.video.load();
+    } else fail();
+  }
+  sync(force = false) {
+    if (!this.window || this.preparing) return;
+    let waiting = false;
+    const present = [];
+    for (const p of this.panes) {
+      if (!p.cid) continue;
+      const run = runAt(this.window.cameras[p.cid], this.time);
+      const position = run ? mediaTime(run, this.time) : null;
+      if (position === null) {
+        p.video.pause();
+        this.overlay(p, "No recording at this time");
+        continue;
+      }
+      present.push(p);
+      if (p.run?.url !== run.url) this.attach(p, run, position);
+      if (p.failed) {
+        waiting = true;
+        continue;
+      }
+      const v = p.video;
+      if (
+        v.readyState >= 1 &&
+        !v.seeking &&
+        (force || Math.abs(v.currentTime - position) > 0.35)
+      )
+        v.currentTime = position;
+      v.playbackRate = this.speed;
+      const ready = v.readyState >= 3 && !v.seeking;
+      waiting ||= !ready;
+      this.overlay(p, ready ? "" : "Buffering…");
+    }
+    this.waiting = waiting;
+    if (waiting && this.playing) {
+      this.bufferSince ??= performance.now();
+      if (!this.slowNotified && performance.now() - this.bufferSince > 8000) {
+        this.slowNotified = true;
+        this.message(
+          this.quality === "original"
+            ? "Connection is slow. Try Low bandwidth (480p), or a single-camera view."
+            : "Still buffering. Playback will resume together when both cameras are ready.",
+        );
+      }
+    } else this.bufferSince = null;
+    for (const p of present) {
+      if (this.playing && !waiting && !p.failed) {
+        if (p.video.paused && !p.playPromise) {
+          p.playPromise = p.video
+            .play()
+            .catch((err) => {
+              if (err.name === "NotAllowedError") {
+                this.playing = false;
+                this.message(
+                  "Your browser paused playback. Press Play, or select Muted audio.",
+                );
+              }
+            })
+            .finally(() => {
+              p.playPromise = null;
+            });
+        }
+      } else p.video.pause();
+    }
+  }
+  async prefetch() {
+    if (
+      this.prefetching ||
+      this.ahead ||
+      !this.window ||
+      this.window.end >= this.end
+    )
+      return;
+    this.prefetching = true;
+    const generation = this.generation;
+    const controller = (this.prefetchController = new AbortController());
+    try {
+      const result = await this.prepare(
+        this.window.end,
+        false,
+        controller.signal,
+      );
+      if (generation !== this.generation) this.cancel(result.id);
+      else this.ahead = result;
+    } catch {
+      /* Current playback continues; boundary retries visibly if necessary. */
+    } finally {
+      if (generation === this.generation) this.prefetching = false;
+    }
+  }
+  tick() {
+    const now = performance.now();
+    const elapsed = Math.min((now - this.lastTick) / 1000, 0.5);
+    this.lastTick = now;
+    if (!this.window || this.preparing) return;
+    if (this.playing && !this.waiting) this.time += elapsed * this.speed;
+    if (this.time >= this.end) {
+      this.playing = false;
+      this.message("End of available recordings.");
+    } else if (this.time >= this.window.end) {
+      if (this.ahead) {
+        const previous = this.window;
+        this.window = this.ahead;
+        this.ahead = null;
+        this.cancel(previous.id);
+        this.panes.forEach((p) => this.release(p));
+      } else {
+        this.time = this.window.end;
+        if (this.prefetching) {
+          this.waiting = true;
+          this.panes
+            .filter((p) => p.cid)
+            .forEach((p) => {
+              p.video.pause();
+              this.overlay(p, "Preparing next moment…");
+            });
+          this.emit();
+          return;
+        }
+        this.seek(this.time, this.playing);
+        return;
+      }
+    }
+    this.sync();
+    if (this.playing && this.window.end - this.time < 30) this.prefetch();
+    this.emit();
+  }
+  emit() {
+    this.update({
+      time: this.time,
+      playing: this.playing,
+      waiting: this.waiting || this.preparing,
+    });
+  }
+}

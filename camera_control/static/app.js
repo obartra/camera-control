@@ -1,3 +1,7 @@
+import "/assets/components.js";
+import { initializeIcons, setIcon } from "/assets/icons.js";
+initializeIcons();
+import { ArchivePlayer } from "/assets/player.js";
 const $ = (id) => document.getElementById(id);
 let cameras = [],
   camera = null,
@@ -42,12 +46,10 @@ function notice(text, next = null) {
   $("jump").hidden = !next;
 }
 function clearPlayer() {
-  clearSync();
-  video.pause();
-  video.removeAttribute("src");
-  video.load();
+  player.reset();
   active = null;
   $("player-placeholder").hidden = false;
+  $("player-placeholder").textContent = "Choose a moment on the timeline.";
   $("download").removeAttribute("href");
   $("download").setAttribute("aria-disabled", "true");
   $("clip-clock").textContent = "—";
@@ -69,7 +71,7 @@ function signOutUI() {
   clearInterval(refreshTimer);
   refreshTimer = null;
   clearPlayer();
-  $("health-dialog").close();
+  $("health-dialog").open = false;
   $("app").hidden = true;
   $("login").hidden = false;
 }
@@ -78,7 +80,7 @@ $("login-form").addEventListener("submit", async (e) => {
   const loginForm = e.currentTarget;
   const form = new FormData(loginForm);
   $("login-error").textContent = "";
-  const button = loginForm.querySelector("button");
+  const button = loginForm.querySelector("wa-button");
   button.disabled = true;
   try {
     await api("/api/auth/login", {
@@ -136,16 +138,21 @@ async function refreshStatus() {
     : report.demo
       ? "Sample data · production pool is shared"
       : "Indexed current files only. Total storage not verified.";
-  $("health-button").textContent = report.demo
+  const healthLabel = report.demo
     ? "Sample archive"
     : report.issues.length
       ? "Needs attention"
       : "Archive healthy";
+  setIcon($("health-button"), "Activity", healthLabel);
+  $("health-button").classList.toggle(
+    "problem",
+    !report.demo && report.issues.length > 0,
+  );
 }
 function renderCameras() {
   $("cameras").replaceChildren();
   for (const c of cameras) {
-    const b = document.createElement("button");
+    const b = document.createElement("wa-button");
     b.className = `camera-choice${camera?.id === c.id ? " active" : ""}`;
     b.setAttribute("aria-pressed", String(camera?.id === c.id));
     const title = document.createElement("strong");
@@ -194,8 +201,14 @@ async function loadDay() {
     renderClips();
     $("coverage").textContent =
       `${duration(data.covered_seconds)} recorded · ${data.mode === "motion" ? "event recording" : "continuous recording"}`;
-    if (data.clips.length) {
-      await choose(data.clips[0], selection, false);
+    if (data.clips.length || syncData?.clips.length) {
+      const first = [
+        ...data.clips,
+        ...(syncEnabled ? syncData?.clips || [] : []),
+      ].sort((a, b) => a.start - b.start)[0];
+      selection = first.start;
+      setView(selection);
+      await choose(first, selection, false);
     } else {
       notice("No recordings are available for this date.");
     }
@@ -209,6 +222,34 @@ async function loadDay() {
   }
 }
 $("date").onchange = () => loadDay();
+function changeDay(days) {
+  const date = new Date($("date").value + "T12:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  $("date").value = date.toISOString().slice(0, 10);
+  loadDay();
+}
+$("day-back").onclick = () => changeDay(-1);
+$("day-next").onclick = () => changeDay(1);
+$("go-time").onclick = async () => {
+  try {
+    const result = await api(
+      `/api/cameras/${encodeURIComponent(camera.id)}/moment?date=${encodeURIComponent($("date").value)}&time=${encodeURIComponent($("time-jump").value)}`,
+    );
+    if (result.times.length > 1) {
+      notice(
+        "This time occurs twice because of daylight saving. Choose the occurrence on the timeline.",
+      );
+      return;
+    }
+    setView(result.times[0]);
+    selectTime(result.times[0]);
+  } catch {
+    notice("That time is not available on this date. Check the date and time.");
+  }
+};
+$("time-jump").onkeydown = (e) => {
+  if (e.key === "Enter") $("go-time").click();
+};
 function setView(center) {
   if (!data) return;
   const span = Number($("zoom").value) || data.end - data.start;
@@ -279,7 +320,15 @@ function draw() {
       b = Math.min(w, x(c.end));
     if (b < a) continue;
     ctx.fillStyle = c.id === active?.id ? "#b0e8bf" : "#709a7b";
-    ctx.fillRect(a, 36, Math.max(2, b - a), 44);
+    ctx.fillRect(a, 36, Math.max(2, b - a), syncEnabled ? 26 : 44);
+  }
+  if (syncEnabled && syncData) {
+    ctx.fillStyle = "#76adcb";
+    for (const c of syncData.clips) {
+      const a = Math.max(0, x(c.start)),
+        b = Math.min(w, x(c.end));
+      if (b > a) ctx.fillRect(a, 66, Math.max(2, b - a), 14);
+    }
   }
   const selected = x(selection);
   if (selected >= 0 && selected <= w) {
@@ -300,24 +349,34 @@ function draw() {
   $("scrub").setAttribute("aria-valuetext", formatTime(selection));
 }
 new ResizeObserver(draw).observe($("timeline"));
+$("timeline").addEventListener(
+  "wheel",
+  (e) => {
+    if (!data) return;
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      const values = [600, 1800, 7200, 21600, 0];
+      const i = values.indexOf(Number($("zoom").value));
+      $("zoom").value = String(
+        values[
+          Math.max(0, Math.min(values.length - 1, i + Math.sign(e.deltaY)))
+        ],
+      );
+      setView(selection);
+    } else {
+      const delta = e.deltaX || e.deltaY;
+      setView(
+        (viewStart + viewEnd) / 2 + (delta * (viewEnd - viewStart)) / 600,
+      );
+    }
+  },
+  { passive: false },
+);
 function selectTime(t) {
   if (!data) return;
-  selection = t;
-  const clip = data.clips.find((c) => c.start <= t && c.end > t);
-  if (clip) {
-    choose(clip, t, true).catch(showFailure);
-  } else {
-    video.pause();
-    updateSync(t, false);
-    const next = data.clips.find((c) => c.start > t);
-    notice(
-      data.mode === "motion"
-        ? "No event recording at this time."
-        : "No footage at this time.",
-      next || null,
-    );
-    draw();
-  }
+  selection = Math.max(data.start, Math.min(t, data.end, Date.now() / 1000));
+  notice("");
+  player.seek(selection, player.playing);
 }
 $("scrub").oninput = (e) => {
   selection = Number(e.target.value);
@@ -339,7 +398,7 @@ $("timeline").onpointerdown = (e) => {
   if (!data) return;
   dragging = true;
   e.currentTarget.setPointerCapture(e.pointerId);
-  video.pause();
+  player.setPlaying(false);
   pointer(e);
 };
 $("timeline").onpointermove = (e) => {
@@ -357,47 +416,13 @@ $("timeline").onpointercancel = () => {
 async function choose(clip, target = clip.start, play = false) {
   if (!clip) return;
   notice("");
-  selection = target;
-  updateSync(target, play);
-  $("player-placeholder").hidden = true;
-  $("download").href = `/api/recordings/${clip.id}/download`;
-  $("download").removeAttribute("aria-disabled");
-  if (active?.id === clip.id && video.readyState >= 1) {
-    video.currentTime = Math.min(
-      clip.duration - 0.05,
-      Math.max(0, target - clip.start),
-    );
-    if (play)
-      await video.play().catch((err) => {
-        if (video.paused && err.name !== "AbortError")
-          notice("Press play to continue.");
-      });
-  } else {
-    active = clip;
-    video.onloadedmetadata = () => {
-      if (active?.id !== clip.id) return;
-      video.currentTime = Math.max(
-        0,
-        Math.min(video.duration - 0.05, target - clip.start),
-      );
-      video.playbackRate = Number($("speed").value);
-      if (play)
-        video.play().catch((err) => {
-          if (video.paused && err.name !== "AbortError")
-            notice("Press play to continue.");
-        });
-    };
-    video.src = `/api/recordings/${clip.id}/stream`;
-    video.load();
-  }
-  renderClips();
-  draw();
+  await player.seek(target, play);
 }
 function renderClips() {
   $("clip-list").replaceChildren();
   $("clip-count").textContent = data ? `${data.clips.length} clips` : "";
   for (const c of data?.clips || []) {
-    const b = document.createElement("button");
+    const b = document.createElement("wa-button");
     b.className = `clip${active?.id === c.id ? " active" : ""}`;
     b.setAttribute("aria-pressed", String(active?.id === c.id));
     const title = document.createElement("strong");
@@ -417,43 +442,20 @@ function renderClips() {
     $("clip-list").append(b);
   }
 }
-video.ontimeupdate = () => {
-  if (!active || dragging) return;
-  selection = active.start + video.currentTime;
-  updateSync(selection, !video.paused);
-  $("clip-clock").textContent = formatTime(selection);
-  $("scrub").value = String(selection);
-  draw();
+$("speed").onchange = (e) => player.setSpeed(Number(e.target.value));
+$("back").onclick = () => selectTime(Math.max(data.start, selection - 10));
+$("forward").onclick = () => selectTime(selection + 10);
+$("play").onclick = () => {
+  notice("");
+  player.setPlaying(!player.playing);
 };
-video.onended = () => {
-  const next = data?.clips.find((c) => c.start > active.start);
-  if (!next) {
-    notice("End of available recordings.");
-    return;
-  }
-  if (next.start - active.end > 3) {
-    notice(
-      `No footage for ${duration(next.start - active.end)} (${formatTime(active.end)} – ${formatTime(next.start)}).`,
-      next,
-    );
-    return;
-  }
-  setView(next.start);
-  choose(next, next.start, true).catch(showFailure);
+$("volume").oninput = (e) => {
+  player.volume = Number(e.target.value);
+  player.applyAudio();
 };
-video.onerror = () => {
-  if (active)
-    notice(
-      "This clip could not play. It may have expired or use an unsupported format. Try another clip or download the original.",
-    );
-};
-$("speed").onchange = (e) => (video.playbackRate = Number(e.target.value));
-$("back").onclick = () => {
-  if (active)
-    selectTime(Math.max(data.start, active.start + video.currentTime - 10));
-};
-$("forward").onclick = () => {
-  if (active) selectTime(active.start + video.currentTime + 10);
+$("audio-camera").onchange = (e) => {
+  player.audio = e.target.value;
+  player.applyAudio();
 };
 function adjacent(direction) {
   if (!data) return;
@@ -505,12 +507,12 @@ $("health-button").onclick = async () => {
     );
     $("test-alert").disabled = !report.notifications.configured;
     $("alert-result").textContent = "";
-    $("health-dialog").showModal();
+    $("health-dialog").open = true;
   } catch {
     notice("Could not refresh archive health.");
   }
 };
-$("close-health").onclick = () => $("health-dialog").close();
+$("close-health").onclick = () => ($("health-dialog").open = false);
 $("test-alert").onclick = async () => {
   $("test-alert").disabled = true;
   try {
@@ -552,23 +554,92 @@ $("refresh").onclick = async () => {
 
 let syncEnabled = false,
   syncData = null,
-  syncActive = null,
   syncGeneration = 0;
-const syncVideo = $("sync-video");
-function clearSync() {
-  syncGeneration++;
-  syncVideo.pause();
-  syncVideo.removeAttribute("src");
-  syncVideo.load();
-  syncActive = null;
-  syncData = null;
-  $("sync-empty").hidden = false;
+const player = new ArchivePlayer({
+  api,
+  panes: [
+    { video, overlay: $("player-placeholder") },
+    { video: $("sync-video"), overlay: $("sync-empty") },
+  ],
+  message: (message) => notice(message),
+  update: ({ time, playing, waiting }) => {
+    if (!data) return;
+    if (!dragging) selection = time;
+    setIcon(
+      $("play"),
+      playing ? "Pause" : "Play",
+      playing ? "Pause all cameras" : "Play all cameras",
+    );
+    $("play").setAttribute(
+      "aria-label",
+      playing ? "Pause all cameras" : "Play all cameras",
+    );
+    if (
+      !waiting &&
+      $("notice-text").textContent.startsWith("Preparing a smaller stream.")
+    )
+      notice("");
+    $("playback-state").textContent = waiting
+      ? "Preparing / buffering"
+      : playing
+        ? "Playing"
+        : "Paused";
+    $("clip-clock").textContent = formatTime(selection);
+    $("scrub").value = String(selection);
+    $("sync-status").textContent = `${formatTime(selection)} · shared timeline`;
+    const clip =
+      data.clips.find((c) => c.start <= time && c.end > time) || null;
+    if (clip?.id !== active?.id) {
+      active = clip;
+      if (clip) {
+        $("download").href = `/api/recordings/${clip.id}/download`;
+        $("download").removeAttribute("aria-disabled");
+      } else {
+        $("download").removeAttribute("href");
+        $("download").setAttribute("aria-disabled", "true");
+      }
+      renderClips();
+    }
+    draw();
+  },
+});
+function configurePlayer() {
+  const ids = [
+    camera.id,
+    ...(syncEnabled && syncData ? [$("sync-camera").value] : []),
+  ];
+  const ends = [
+    ...(data?.clips || []),
+    ...(syncEnabled ? syncData?.clips || [] : []),
+  ].map((c) => c.end);
+  player.configure(
+    ids,
+    Math.min(data?.end || Infinity, Math.max(data?.start || 0, ...ends)),
+  );
+  const previous = $("audio-camera").value || "muted";
+  $("audio-camera").replaceChildren();
+  for (const [value, text] of [
+    ["muted", "Muted"],
+    ...ids.map((id) => [id, cameras.find((c) => c.id === id).name]),
+  ]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = text;
+    $("audio-camera").append(option);
+  }
+  $("audio-camera").value = ids.includes(previous) ? previous : "muted";
+  player.audio = $("audio-camera").value;
+  player.applyAudio();
 }
 async function loadSyncDay() {
-  if (!syncEnabled || !camera) return;
-  const seq = ++syncGeneration,
-    previous = $("sync-camera").value,
-    others = cameras.filter((c) => c.id !== camera.id);
+  const seq = ++syncGeneration;
+  if (!syncEnabled || !camera) {
+    syncData = null;
+    configurePlayer();
+    return;
+  }
+  const previous = $("sync-camera").value;
+  const others = cameras.filter((c) => c.id !== camera.id);
   $("sync-camera").replaceChildren();
   for (const c of others) {
     const option = document.createElement("option");
@@ -578,85 +649,81 @@ async function loadSyncDay() {
   }
   if (others.some((c) => c.id === previous)) $("sync-camera").value = previous;
   if (!others.length) return;
-  const cid = $("sync-camera").value,
-    day = $("date").value,
-    tz = camera.timezone;
-  try {
-    const result = await api(
-      `/api/cameras/${encodeURIComponent(cid)}/timeline?date=${encodeURIComponent(day)}&tz=${encodeURIComponent(tz)}`,
-    );
-    if (seq !== syncGeneration) return;
-    syncData = result;
-    updateSync(selection, !video.paused);
-  } catch {
-    if (seq === syncGeneration) {
-      syncData = null;
-      $("sync-empty").hidden = false;
-      $("sync-empty").textContent = "Could not load this camera’s recordings.";
-    }
-  }
-}
-function updateSync(t, playing) {
-  if (!syncEnabled || !syncData) return;
-  const clip = syncData.clips.find((c) => c.start <= t && c.end > t);
-  if (!clip) {
-    syncVideo.pause();
-    syncActive = null;
-    $("sync-empty").hidden = false;
-    $("sync-empty").textContent = "No footage at this time.";
-    $("sync-status").textContent = formatTime(t);
-    return;
-  }
-  const offset = Math.max(0, t - clip.start);
-  $("sync-empty").hidden = true;
-  $("sync-status").textContent = `${formatTime(t)} · audio off`;
-  const align = () => {
-    if (syncActive?.id !== clip.id) return;
-    if (Math.abs(syncVideo.currentTime - offset) > 0.35)
-      syncVideo.currentTime = Math.min(
-        Math.max(0, syncVideo.duration - 0.05),
-        offset,
-      );
-    syncVideo.playbackRate = video.playbackRate;
-    if (playing && syncVideo.paused)
-      syncVideo.play().catch(() => {
-        $("sync-status").textContent =
-          "Playback blocked. Press play on the main camera.";
-      });
-    else if (!playing) syncVideo.pause();
-  };
-  if (syncActive?.id !== clip.id) {
-    syncActive = clip;
-    syncVideo.onloadedmetadata = () => updateSync(selection, !video.paused);
-    syncVideo.src = `/api/recordings/${clip.id}/stream`;
-    syncVideo.load();
-  } else if (syncVideo.readyState >= 1) align();
+  syncData = await api(
+    `/api/cameras/${encodeURIComponent($("sync-camera").value)}/timeline?date=${encodeURIComponent($("date").value)}&tz=${encodeURIComponent(camera.timezone)}`,
+  );
+  if (seq === syncGeneration) configurePlayer();
 }
 $("sync-toggle").onclick = async () => {
+  const play = player.playing;
+  player.reset();
   syncEnabled = !syncEnabled;
   $("sync-toggle").setAttribute("aria-pressed", String(syncEnabled));
-  $("sync-toggle").textContent = syncEnabled ? "Sync on" : "Sync cameras";
+  setIcon(
+    $("sync-toggle"),
+    "PanelsTopLeft",
+    syncEnabled ? "Stop comparing cameras" : "Compare cameras",
+  );
   $("media-grid").classList.toggle("sync-on", syncEnabled);
   $("sync-panel").hidden = !syncEnabled;
-  if (syncEnabled) await loadSyncDay();
-  else clearSync();
-};
-$("sync-camera").onchange = async () => {
-  clearSync();
-  await loadSyncDay();
-};
-video.addEventListener("play", () => {
-  if ($("notice-text").textContent === "Press play to continue.") notice("");
-  updateSync(selection, true);
-});
-video.addEventListener("pause", () => syncVideo.pause());
-video.addEventListener("ratechange", () => {
-  syncVideo.playbackRate = video.playbackRate;
-});
-syncVideo.onerror = () => {
-  if (syncEnabled && syncActive) {
-    $("sync-empty").hidden = false;
-    $("sync-empty").textContent = "This recording could not play.";
+  $("comparison-legend").hidden = !syncEnabled;
+  try {
+    await loadSyncDay();
+    await player.seek(selection, play);
+  } catch {
+    showFailure();
   }
 };
+$("sync-camera").onchange = async () => {
+  const play = player.playing;
+  player.reset();
+  try {
+    await loadSyncDay();
+    await player.seek(selection, play);
+  } catch {
+    showFailure();
+  }
+};
+$("quality").onchange = async (e) => {
+  const play = player.playing;
+  player.quality = e.target.value;
+  player.reset();
+  notice(
+    player.quality === "economy"
+      ? "Preparing a smaller stream. The first conversion can take a moment; originals stay available."
+      : "",
+  );
+  await player.seek(selection, play);
+};
+$("layouts").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-layout]");
+  if (!button) return;
+  const layout = button.dataset.layout;
+  $("media-grid").dataset.layout = layout;
+  $("layouts")
+    .querySelectorAll("[data-layout]")
+    .forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+});
+$("fullscreen").onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await $("app").requestFullscreen();
+  } catch {
+    notice("Fullscreen is unavailable in this browser.");
+  }
+};
+document.addEventListener("visibilitychange", () => {
+  // Avoid silently skipping time while background tabs throttle timers/decoders.
+  if (document.hidden) player.setPlaying(false);
+});
+window.addEventListener("offline", () => {
+  player.setPlaying(false);
+  notice(
+    "Connection lost. Your position is saved here. Press Play when you’re back online.",
+  );
+});
+window.addEventListener("online", () =>
+  notice("Connection restored. Press Play to continue."),
+);
+await customElements.whenDefined("wa-button");
 boot().catch(() => signOutUI());

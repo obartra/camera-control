@@ -39,4 +39,10 @@ For phase 1, stop only the new application units, close the preview tunnel and l
 
 For public cutover, restore the captured listener/port configuration and certificate hooks in the agreed maintenance window. The precise rollback commands depend on the confirmed running deployment, so this repository does not invent a 30-second guarantee. Reconfirm trusted FTPS and actual completed uploads after any routing/container change.
 
-There is **no retention handoff** in v1. The shared 100 GB pool remains under the tested legacy cleanup. Compression is disabled because no compression worker exists; see the optional evaluation plan.
+There is **no retention handoff** in v1. The shared 100 GB pool remains under the tested legacy cleanup. Archival compression is disabled. Optional low-bandwidth playback derivatives are local and disposable; see the compression evaluation. Install FFmpeg and benchmark both modes before public cutover.
+
+## Private connection parameters
+
+The server address is an operator-supplied static IP, not a value committed to source. Use `deploy/connection.env.example` as a template outside Git and `scripts/preview-tunnel.sh` for a verified-key SSH tunnel. SSH uses an existing key, strict known-host checking, no agent forwarding and no password on the command line. The app authenticates the viewer separately with a salted password hash and revocable secure cookies over HTTPS. Camera FTP credentials are never application login parameters.
+
+If the public hostname already resolves to the same static IP, switching the website requires changing HTTPS routing, not repointing DNS. Verify the existing DNS result before proposing a DNS edit. Binding a new server to port 80 would interfere with the existing standalone certificate renewal; the cutover must preserve or deliberately migrate that challenge path, then verify renewal and rollback.
