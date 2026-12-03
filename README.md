@@ -30,12 +30,12 @@ For twelve generated cameras: `python scripts/generate_demo.py --directory var-t
 - Date navigation, explicit 24-hour time entry, timezone labels, playback speed, ±10-second seek, next/previous clip, keyboard/touch timeline seeking, zoom and pan. The timeline shows focused-camera coverage and aggregate coverage density, with expandable individual lanes.
 - Synchronized playback of up to twelve cameras with a shared UTC clock, play/pause, speed and volume; choose one audio source. Automatic grids, two-column, stacked and focus layouts use compact Web Awesome controls and Lucide icons. Focus mode keeps a large primary image with a scrollable filmstrip (horizontal on phones); footage is never cropped to fill a tile.
 - Saved views remember camera selection/order, focused camera, layout and quality in this browser, scoped to the signed-in username (up to 20 presets). They do not sync across devices.
-- Follow latest uploads: keep the browser playing as new completed recordings arrive, wait at the archive edge and resume automatically. The view shows its delay; no direct camera connection is needed.
+- Follow latest uploads: keep the browser playing as new completed recordings arrive, wait at the archive edge and resume automatically. Start twelve seconds behind the newest indexed footage; click Follow latest again to return there. The view shows its delay; no direct camera connection is needed.
 - The backend stitches adjacent files into authenticated HLS playlists. Genuine gaps are shown per camera while the shared clock and any available camera continue. Buffering a covered camera pauses all selected streams together.
 - UTC timeline calculations with 23/25-hour local days; ambiguous filename timestamps are labeled or withheld rather than invented.
 - Read-only B2 adapter, restart-safe paginated indexing, bounded MP4 header reads, and missing-object reconciliation.
 - HTTP single-range and suffix-range playback; missing clips return 410, changed clips 409, transient storage failures 503.
-- Per-camera upload freshness and index health, shared-storage reporting from the existing retention report, optional FTP/disk/certificate checks.
+- Per-camera upload freshness and index health, a persistent shared-storage used/limit indicator from the existing retention report, optional FTP/disk/certificate checks.
 - Optional transition/recovery alerts and external liveness heartbeat. Publishing is opt-in; an accepted notification is never presented as confirmed phone delivery.
 
 Keyboard controls outside form fields and dialogs: **Space** toggles playback, **K** pauses, **L** plays, **←/→** seek ten seconds, **[/]** jump between clips, **F** toggles fullscreen, **G** selects the automatic grid, and **1–9** focus selected cameras. The timeline slider supports one-second arrow-key seeking and one-minute Page Up/Page Down steps.
@@ -74,7 +74,7 @@ See [local Lighthouse results](docs/performance.md), [verification notes](docs/v
 ## Current limits
 
 - This is archive playback, not a live camera connection or a replacement for Reolink's native SD/NVR playback.
-- Production playback, resource usage on the small VPS, actual iPhone Safari, push delivery, and an independent server-outage alert require an approved integration test.
+- Original-quality production playback and live Google sign-in have been verified. Sustained small-VPS load, actual iPhone Safari, push delivery and independent server-outage alerts still need integration testing.
 - File-header validation is not a full video-integrity scan. Unsupported metadata, codecs, and uncertain timestamps are reported without modifying the original.
 - Original-quality H.264 video is repackaged without video re-encoding. Other codecs use a bounded compatibility conversion. Optional 480p/12 fps playback derivatives are cached locally; original cloud recordings remain untouched.
 - Preparation windows are bounded and prefetched, but crossing a window or a real gap can briefly rebuffer. First-time low-bandwidth conversion can be slow on the small server; this is not adaptive bitrate streaming.

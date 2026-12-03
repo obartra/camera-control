@@ -695,8 +695,28 @@ wa-button[disabled] {
   gap: 12px;
   font-size: 9px;
   color: #77899d;
-  height: 12px;
+  height: 20px;
   align-items: center;
+}
+#storage-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  min-height: 20px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: #a4b5c8;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#storage-summary:hover { color: #e0edf8; }
+#storage-summary:focus-visible { outline: 1px solid var(--accent); }
+.storage-icon { display: flex; }
+@media (max-width: 760px) {
+  #storage-summary { margin-left: auto; }
 }
 .legend > span:first-child {
   color: #91d9b8;

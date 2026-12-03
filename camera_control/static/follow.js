@@ -43,7 +43,7 @@ export class FollowLatest {
     this.changed();
   }
   async poll() {
-    if (!this.enabled || this.busy) return;
+    if (!this.enabled || this.busy || !this.canPlay()) return;
     this.busy = true;
     const version = this.version;
     try {

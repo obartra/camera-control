@@ -208,6 +208,32 @@ def test_cache_budget_evicts_only_unpinned(settings, archive, monkeypatch):
         manager._prune(80)
 
 
+def test_other_tabs_cannot_cancel_playback_and_global_work_stays_bounded(settings, archive):
+    manager = Playback(settings, archive[0])
+    try:
+        one = manager.create(["e330"], 1, client="tab-one")
+        wait(manager, one["id"])
+        two = manager.create(["e330"], 1, client="tab-two")
+        wait(manager, two["id"])
+        assert manager.get(one["id"])["state"] == "ready"
+        with pytest.raises(PlaybackError, match="busy"):
+            manager.create(["e330"], 4, client="tab-three")
+        replacement = manager.create(["e330"], 2, client="tab-two")
+        wait(manager, replacement["id"])
+        assert manager.get(two["id"]) is None
+        assert manager.get(one["id"])["state"] == "ready"
+        manager.create(["e330"], 3, replace=False, client="tab-one")
+        manager.create(["e330"], 3, replace=False, client="tab-two")
+        with pytest.raises(PlaybackError, match="busy"):
+            manager.create(["e330"], 4, client="tab-three")
+        assert manager.get(one["id"]) is not None
+        for invalid in [None, "", "a" * 81, {"client": "x"}, "bad value"]:
+            with pytest.raises(ValueError):
+                manager.create(["e330"], 1, client=invalid)
+    finally:
+        manager.close()
+
+
 def test_economy_transcode_is_cached_and_has_bounded_resolution(settings, real_archive):
     manager = Playback(settings, real_archive)
     try:

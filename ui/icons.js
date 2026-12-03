@@ -28,6 +28,7 @@ import {
   X,
   List,
   Volume2,
+  HardDrive,
 } from "lucide";
 const icons = {
   Play,
@@ -85,6 +86,9 @@ export function setIcon(element, name, label, badge = "") {
   }
 }
 export function initializeIcons() {
+  document.querySelector(".storage-icon").replaceChildren(
+    createElement(HardDrive, { width: 13, height: 13, "aria-hidden": "true" }),
+  );
   const controls = {
     "select-all": ["PanelsTopLeft", "Select all cameras (up to 12)"],
     "volume-button": ["Volume2", "Shared volume"],

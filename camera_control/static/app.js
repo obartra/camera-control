@@ -164,6 +164,10 @@ async function refreshStatus() {
     used = known ? s.all_version_bytes : s.indexed_current_bytes;
   $("storage-value").textContent = `${bytes(used)} / ${bytes(s.limit_bytes)}`;
   $("storage-meter").value = (used / s.limit_bytes) * 100;
+  const staleStorage = known && Date.now() / 1000 - s.measured_at > 600;
+  $("storage-summary-value").textContent = `${known ? "" : "~"}${(used / 1e9).toFixed(1)} / ${(s.limit_bytes / 1e9).toFixed(0)} GB${staleStorage ? " · stale" : ""}`;
+  $("storage-summary").title = `${known ? "Shared camera storage" : "Indexed estimate"}: ${bytes(used)} of ${bytes(s.limit_bytes)}${staleStorage ? " · measurement is stale" : ""}. Open storage details.`;
+  $("storage-summary").setAttribute("aria-label", $("storage-summary").title);
   $("storage-detail").textContent = known
     ? "All stored versions · shared across cameras"
     : report.demo
@@ -745,6 +749,7 @@ $("health-button").onclick = async () => {
   }
 };
 $("close-health").onclick = () => ($("health-dialog").open = false);
+$("storage-summary").onclick = () => $("health-button").click();
 $("test-alert").onclick = async () => {
   $("test-alert").disabled = true;
   try {
@@ -789,7 +794,7 @@ const player = new ArchivePlayer({
   api,
   panes: [],
   message: (message) => notice(message),
-  update: ({ time, playing, waiting, edgeWaiting }) => {
+  update: ({ time, playing, waiting, edgeWaiting, preparationText }) => {
     if (!data) return;
     if (!dragging) selection = time;
     setIcon(
@@ -824,7 +829,7 @@ const player = new ArchivePlayer({
       edgeWaiting && playing
         ? "Waiting for next upload"
         : waiting
-          ? "Preparing / buffering"
+          ? preparationText || "Buffering…"
           : playing
             ? "Playing"
             : "Paused";
@@ -887,7 +892,7 @@ $("browse-mode").onclick = () => {
   player.setPlaying(false);
 };
 $("follow-latest").onclick = async () => {
-  if (follower.enabled) return;
+  if (follower.busy) return;
   notice("");
   $("speed").value = "1";
   player.setSpeed(1);
@@ -1207,6 +1212,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) player.setPlaying(false);
   else if (follower.enabled) follower.poll();
 });
+window.addEventListener("pagehide", () => player.reset());
 window.addEventListener("offline", () => {
   player.setPlaying(false);
   notice(

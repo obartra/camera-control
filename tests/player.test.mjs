@@ -426,3 +426,32 @@ test("ended media with no future data cannot freeze or replay at a file boundary
   assert.equal(player.playing, true);
   assert.equal(player.waiting, false);
 });
+
+test("hidden following tabs do not prepare or replace playback", async () => {
+  const { follow, player, calls, setSnapshot } = followFixture();
+  try {
+    await follow.start();
+    player.time = 120;
+    player.edgeWaiting = true;
+    follow.canPlay = () => false;
+    setSnapshot({ start: 130, end: 140, revision: "new" });
+    await follow.poll();
+    assert.equal(calls.length, 1);
+    follow.canPlay = () => true;
+    await follow.poll();
+    assert.deepEqual(calls[1], [120, true]);
+  } finally { follow.stop(); }
+});
+
+test("each player has a distinct tab identity and sends it for preparation", async () => {
+  const { player } = fixture();
+  const { player: other } = fixture();
+  assert.notEqual(player.clientId, other.clientId);
+  let request;
+  player.api = async (path, options) => {
+    request = JSON.parse(options.body);
+    return { id: "new", state: "ready", cameras: {}, start: 100, end: 120 };
+  };
+  await player.prepare(100, true, new AbortController().signal);
+  assert.equal(request.client, player.clientId);
+});

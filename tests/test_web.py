@@ -228,6 +228,17 @@ def test_follow_latest_is_authenticated_scoped_and_changes_on_new_upload(
     assert call(client, "/api/follow?cameras=e330").json["end"] == second["end"]
 
 
+def test_follow_starts_near_completed_edge_even_with_long_camera_files(web, settings):
+    from camera_control.db import connect
+
+    client, _, _ = web
+    login(client)
+    with connect(settings) as con:
+        con.execute("UPDATE recordings SET duration=250,end=start+250")
+    result = call(client, "/api/follow?cameras=e330").json
+    assert result["end"] - result["start"] == 12
+
+
 def test_installability_public_cache_and_private_no_store(web):
     import gzip, struct
 

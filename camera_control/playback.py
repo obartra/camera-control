@@ -1,4 +1,4 @@
-"""Bounded, read-only archive -> HLS preparation for one concurrent viewer.
+"""Bounded, read-only archive -> HLS preparation with one serialized worker.
 
 One worker serializes downloads/FFmpeg. Files are private disposable derivatives,
 never written back to the archive. A session describes UTC runs, not filenames.
@@ -6,6 +6,7 @@ never written back to the archive. A session describes UTC runs, not filenames.
 
 import hashlib
 import json
+import logging
 import math
 import os
 import secrets
@@ -112,7 +113,7 @@ class Playback:
         self.worker = None
         self.closed = False
 
-    def create(self, camera_ids, start, replace=True, quality="original"):
+    def create(self, camera_ids, start, replace=True, quality="original", client="legacy"):
         allowed = {c["id"] for c in self.settings.cameras}
         if (
             not isinstance(camera_ids, list)
@@ -126,6 +127,9 @@ class Playback:
             or not isinstance(replace, bool)
             or not isinstance(quality, str)
             or quality not in {"original", "economy"}
+            or not isinstance(client, str)
+            or not 1 <= len(client) <= 80
+            or not all(c.isascii() and (c.isalnum() or c in "-_") for c in client)
         ):
             raise ValueError("invalid_playback_window")
         if not shutil.which("ffmpeg"):
@@ -133,10 +137,18 @@ class Playback:
         with self.lock:
             self._expire()
             if replace:
-                for session in self.sessions.values():
-                    session["cancel"].set()
-                self.sessions.clear()
-            if len(self.sessions) >= 2:
+                for sid, session in list(self.sessions.items()):
+                    if session["client"] == client:
+                        session["cancel"].set()
+                        del self.sessions[sid]
+            # Two windows per tab, two tabs maximum. Work still runs serially
+            # under the same memory/cache limits; another tab cannot cancel us.
+            clients = {s["client"] for s in self.sessions.values()}
+            if (
+                len(self.sessions) >= 4
+                or sum(s["client"] == client for s in self.sessions.values()) >= 2
+                or (client not in clients and len(clients) >= 2)
+            ):
                 raise PlaybackError("playback_busy")
             sid = secrets.token_hex(16)
             session = dict(
@@ -145,6 +157,8 @@ class Playback:
                 end=min(start + (30 if len(camera_ids) > 2 else WINDOW), time.time()),
                 cameras=camera_ids,
                 quality=quality,
+                client=client,
+                progress={"stage": "queued"},
                 state="preparing",
                 error=None,
                 created=time.monotonic(),
@@ -167,7 +181,7 @@ class Playback:
                 del self.sessions[sid]
 
     def _public(self, s):
-        return {k: s[k] for k in ("id", "start", "end", "state", "error")} | {
+        return {k: s[k] for k in ("id", "start", "end", "state", "error", "progress")} | {
             "cameras": {
                 cid: [
                     {k: r[k] for k in ("start", "end", "parts")}
@@ -265,6 +279,10 @@ class Playback:
                         else errors.get(type(exc), "preparation_failed")
                     )
                     pending["state"] = "failed"
+                logging.getLogger(__name__).warning(
+                    "Playback preparation failed: %s (%s, %d cameras)",
+                    pending["error"], pending["quality"], len(pending["cameras"]),
+                )
 
     def _prepare(self, s):
         result = {}
@@ -370,6 +388,7 @@ class Playback:
         output = work / "output"
         output.mkdir(mode=0o700)
         try:
+            s["progress"] = {"stage": "downloading", "percent": 0}
             stream = self.store.read(obj.key, 0, obj.size - 1, obj.etag)
             try:
                 with source.open("wb") as f:
@@ -381,6 +400,7 @@ class Playback:
                             raise PlaybackError("incomplete_recording_read")
                         f.write(chunk)
                         remaining -= len(chunk)
+                        s["progress"] = {"stage": "downloading", "percent": int(100 * (obj.size - remaining) / obj.size)}
             finally:
                 stream.close()
             args = [
@@ -450,6 +470,7 @@ class Playback:
                 str((output / "index.m3u8").resolve()),
             ]
             # No shell or remote input URLs; errors are never exposed to the client.
+            s["progress"] = {"stage": "remuxing" if copy else "converting"}
             process = subprocess.Popen(
                 args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )

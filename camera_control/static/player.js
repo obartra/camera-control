@@ -28,6 +28,8 @@ export class ArchivePlayer {
     this.waiting = false;
     this.follow = false;
     this.edgeWaiting = false;
+    this.clientId = crypto.randomUUID();
+    this.preparationText = "";
   }
   configure(ids, end) {
     this.ids = ids;
@@ -77,7 +79,7 @@ export class ArchivePlayer {
     this.panes.forEach((p) => this.release(p));
   }
   cancel(id) {
-    this.api(`/api/playback/${id}`, { method: "DELETE" }).catch(() => {});
+    this.api(`/api/playback/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
   }
   async prepare(start, replace, signal) {
     const knownEnd = this.end;
@@ -91,9 +93,26 @@ export class ArchivePlayer {
           start,
           replace,
           quality: this.quality,
+          client: this.clientId,
         }),
       });
       while (["preparing", "processing"].includes(session.state)) {
+        if (replace) {
+          const progress = session.progress || {};
+          const detail = progress.stage === "downloading"
+            ? `Loading recording from storage · ${progress.percent || 0}%`
+            : progress.stage === "converting"
+              ? "Converting video · the first play can take longer"
+              : progress.stage === "remuxing"
+                ? "Preparing video for your browser…"
+                : "Waiting for playback preparation…";
+          this.preparationText = progress.stage === "downloading"
+            ? `Loading · ${progress.percent || 0}%`
+            : progress.stage === "converting" ? "Converting video…"
+              : progress.stage === "remuxing" ? "Preparing video…" : "Queued for playback…";
+          this.panes.filter((p) => p.cid).forEach((p) => this.overlay(p, detail));
+          this.emit();
+        }
         await new Promise((resolve, reject) => {
           const abort = () => {
             clearTimeout(timer);
@@ -142,6 +161,7 @@ export class ArchivePlayer {
     this.time = target;
     this.playing = play;
     this.preparing = true;
+    this.preparationText = "Preparing playback…";
     this.waiting = true;
     const generation = this.generation;
     const controller = (this.controller = new AbortController());
@@ -389,6 +409,7 @@ export class ArchivePlayer {
       playing: this.playing,
       waiting: this.waiting || this.preparing,
       edgeWaiting: this.edgeWaiting,
+      preparationText: this.preparing ? this.preparationText : "",
     });
   }
 }

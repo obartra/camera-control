@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-58 Python tests pass locally (Python 3.15), plus eighteen JavaScript player/follower/view-model tests and JavaScript syntax validation. CI also runs Python 3.12 and 3.13, installs FFmpeg, runs the player suite and verifies reproducible bundled assets.
+60 Python tests pass locally (Python 3.15), plus twenty JavaScript player/follower/view-model tests and JavaScript syntax validation. CI also runs Python 3.12 and 3.13, installs FFmpeg, runs the player suite and verifies reproducible bundled assets.
 
 Coverage includes authentication/Origin/Host, session revocation, scoped storage and range reads, DST/day boundaries, bounded MP4 parsing, fragmented MP4 timing, parser-upgrade reindexing (including partial scans), restart-safe index scans, health/alert deduplication, real FFmpeg HLS preparation, file discontinuities, per-camera gaps, cache reuse/pins/limits, expired or replaced originals, economy conversion dimensions/frame rate, shared-clock drift mapping, buffering both players together and one selected audio source.
 
@@ -61,3 +61,14 @@ Cold original-quality preparation of one real 2880×1616 recording took approxim
 An ended HLS element can drop its ready state before the shared clock reaches the clip endpoint. The player now holds the final frame briefly while the clock crosses that endpoint, rather than waiting indefinitely or replaying the finished element. A regression test covers this state. A fresh browser check reached the upload edge at 10:05:08, then automatically resumed after three new generated clips were indexed, without reloading.
 
 Remaining checks: Actual iPhone Safari/native HLS, real camera clock alignment, sustained cache turnover, sustained VPS resource headroom and uninterrupted FTP uploads under prolonged playback load remain unverified. Window handoff can briefly rebuffer; the client supports twelve cameras maximum. The small server's resource ceilings may reject expensive conversions rather than provide immediate playback. Existing retention and upload services remain authoritative.
+
+
+## Follow latest and intermittent loading follow-up
+
+Removed the extra duration-plus-90-second reserve: initial Follow latest starts twelve seconds behind the newest completed indexed footage, and clicking it again returns to that edge. Upload completion/indexing still imposes delay; no partial camera file is treated as playable.
+
+Playback replacement is scoped to a random per-page client identity. Two tabs may retain current/prefetch sessions, with four windows total, one preparation worker and unchanged memory/cache limits. Background follow polls no longer prepare streams. Page exit releases preparation/cache pins using keepalive requests. Regression tests verify that replacing one tab's stream preserves another and that extra clients/work are rejected without cancelling existing playback.
+
+Preparation exposes safe stage/percentage metadata (queued, downloading, remuxing/converting), not object names or credentials. A fresh production latest-file request completed in 19.2 seconds; its HLS manifest and final segment passed. No footage was displayed or exported by that check. The initial production index was complete. Failures now log their safe reason and quality for subsequent diagnosis.
+
+A compact storage-used/limit control is visible below the timeline and opens the existing health/storage drawer. It distinguishes indexed estimates and stale authoritative measurements. Browser-tested at 390px width with no horizontal overflow; shared-storage details and the near-edge start were verified using generated footage. Inspection of the reported Chrome CSP source showed an injected wrapper whose inner try block was empty, rather than application playback code. CSP remains unchanged. The install-banner console message accompanies the custom Install button and is unrelated to video loading.

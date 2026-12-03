@@ -333,10 +333,9 @@ def create_app(settings=None, store=None):
         if not rows:
             return jsonify(start=None, end=None, revision=revision)
         end = min(time.time(), max(r["end"] for r in rows))
-        # Keep about one upload interval plus indexing headroom in reserve.
-        recent = [r for r in rows if r["end"] >= end - 600]
-        buffer = min(600, max(30, max(r["duration"] for r in recent) + 90))
-        target = end - buffer
+        # Follow the newest completed footage. Upload cadence already imposes
+        # delay; do not add another whole recording interval of replay.
+        target = end - 12
         covering = [r for r in rows if r["start"] <= target < r["end"]]
         start = (
             target if covering else min(r["start"] for r in rows if r["end"] > target)
@@ -464,6 +463,7 @@ def create_app(settings=None, store=None):
                 body.get("start"),
                 body.get("replace", True),
                 body.get("quality", "original"),
+                client=body.get("client", "legacy"),
             )
         except ValueError:
             return jsonify(error="invalid_playback_window"), 400
