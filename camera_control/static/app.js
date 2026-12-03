@@ -367,7 +367,11 @@ async function choose(clip, target = clip.start, play = false) {
       clip.duration - 0.05,
       Math.max(0, target - clip.start),
     );
-    if (play) await video.play().catch(() => notice("Press play to continue."));
+    if (play)
+      await video.play().catch((err) => {
+        if (video.paused && err.name !== "AbortError")
+          notice("Press play to continue.");
+      });
   } else {
     active = clip;
     video.onloadedmetadata = () => {
@@ -377,7 +381,11 @@ async function choose(clip, target = clip.start, play = false) {
         Math.min(video.duration - 0.05, target - clip.start),
       );
       video.playbackRate = Number($("speed").value);
-      if (play) video.play().catch(() => notice("Press play to continue."));
+      if (play)
+        video.play().catch((err) => {
+          if (video.paused && err.name !== "AbortError")
+            notice("Press play to continue.");
+        });
     };
     video.src = `/api/recordings/${clip.id}/stream`;
     video.load();
@@ -637,7 +645,10 @@ $("sync-camera").onchange = async () => {
   clearSync();
   await loadSyncDay();
 };
-video.addEventListener("play", () => updateSync(selection, true));
+video.addEventListener("play", () => {
+  if ($("notice-text").textContent === "Press play to continue.") notice("");
+  updateSync(selection, true);
+});
 video.addEventListener("pause", () => syncVideo.pause());
 video.addEventListener("ratechange", () => {
   syncVideo.playbackRate = video.playbackRate;

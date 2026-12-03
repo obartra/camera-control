@@ -23,7 +23,7 @@ The local app was exercised in the supported in-app browser, at mobile width and
 
 Verified sign-in/sign-out, decoded H.264 sample MP4 (readyState=4, duration=8), keyboard timeline seek, playback speed, camera switching, and automatic continuation across three adjacent clips. At the next 24-second gap playback stopped and displayed its exact interval with a deliberate jump button. Both desktop and mobile layouts were visually inspected. No private home footage was viewed, downloaded or included in fixtures.
 
-The synchronized comparison uses two bounded native video streams; timestamps and per-camera gap behavior must also be verified on real camera clocks before production use. Synthetic clips are 640×360 at 12 fps, far lighter than real camera video. Local playback success does not establish VPS throughput, actual mobile decode headroom or WAN cost.
+Verified synchronized two-camera sample playback, pause, different clip-relative seek offsets (2 seconds vs 6 seconds representing the same 10:00:10 recording time), and an explicit missing-footage overlay when only one camera has a recording. Both streams reached readyState=4. Decoder frame-drop counters were unavailable in the test browser. The synchronized comparison uses two bounded native video streams; timestamps and per-camera gap behavior must also be verified on real camera clocks before production use. Synthetic clips are 640×360 at 12 fps, far lighter than real camera video. Local playback success does not establish VPS throughput, actual mobile decode headroom or WAN cost.
 
 ## Reproduce browser checks
 
