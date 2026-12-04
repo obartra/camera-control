@@ -12,4 +12,10 @@ Explicit pause remains paused even when uploads arrive. Manual date changes and 
 
 The server returns only bounded metadata for configured camera IDs. Source keys, credentials and object ETags stay server-side. Camera/router/FTP/retention configuration is unchanged.
 
-Downloads are available from the shared transport for the current camera/recording and beside every item in the recordings list. They serve the original uploaded file, with its original quality and audio, through authenticated download endpoints. Arbitrary time-range exports are not implemented.
+Downloads are available from the shared transport for the current camera/recording and beside every item in the recordings list. They serve the original uploaded file, with its original quality and audio, through authenticated download endpoints. The recordings drawer also supports stitched exports of ranges up to thirty minutes, with visible placeholders for internal gaps. Automatic motion-event copies use a separate bounded local store; see [operations](operations.md).
+
+## Growing uploads: remaining integration work
+
+Playback of an unfinished upload is not implemented. The current reader trusts completed, immutable objects. Backblaze documents [Live Read](https://www.backblaze.com/docs/cloud-storage-enable-live-read-with-the-s3-compatible-api), but it requires opt-in headers when the uploader starts each multipart upload and is listed as a private preview. A reader-only change cannot enable it for existing uploads.
+
+The alternative is a bounded local spool in the independent upload service, with a durable queue to B2 and a separate read-only path for producing fragments. That changes ingestion and needs a staged test of interrupted transfers, retries, disk-full backpressure, duplicate filenames, crash recovery and transition from growing to completed objects. Continuous uploads must survive viewer failure. This remains a separate integration; Follow latest continues to consume completed files automatically.
