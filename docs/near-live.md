@@ -78,3 +78,14 @@ physical end-to-end measurement. The test browser rendered two synchronized
 synthetic feeds around five seconds behind across repeated file rollovers;
 shared pause/resume was checked. Production/device measurements are tracked
 separately from these initial adapter checks.
+
+Production follow-up: 66 authenticated checks spanning three camera uploads had
+no fragment decode errors. The available fragment edge was a median 1.02 seconds
+behind the server clock, 4.01 seconds at the 95th percentile, and 12.08 seconds
+at the worst sampled rollover. The player reserves another four seconds, so the
+usual target is about 5–8 seconds before client-network effects; brief rollovers
+can exceed ten seconds. These remain camera-timestamp estimates. Initialization
+plus one fragment fetched on the server in 20–46 ms. Archive indexing advanced,
+all health checks passed, and the uploader container was never restarted.
+The preview used about 35 MB of RAM and 23 MB of local disk in the single-camera
+sample. Anonymous access and the health-only monitor token were rejected.

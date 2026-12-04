@@ -1,3 +1,13 @@
+## Current preview verification
+
+Near-live preview is deployed; see [measured results and limits](near-live.md).
+The complete local Python 3.12/3.13 matrix passes 123 tests, the player suite
+passes 26 tests, and all four GitHub checks passed before PR #3 was merged.
+Browser checks used generated footage and verified two synchronized previews,
+pause/resume, file rollover, held frames during an interruption and automatic
+catch-up. Real camera checks stayed on the server and emitted metadata only.
+Older sections below record earlier archive implementation measurements.
+
 # Verification record
 
 ## Automated checks
