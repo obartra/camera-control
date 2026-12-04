@@ -30,6 +30,7 @@ const changeSelection = (action) => {
 let selectedIds = [],
   timelines = new Map(),
   presets = [],
+  legacyPresets = [],
   presetKey = "";
 let densityCache = null;
 let expandedLanes = false,
@@ -142,11 +143,14 @@ export async function boot() {
   $("demo-banner").hidden = !me.demo;
   presetKey = `camera-views:${me.username}`;
   try {
-    presets = JSON.parse(localStorage.getItem(presetKey) || "[]");
+    legacyPresets = JSON.parse(localStorage.getItem(presetKey) || "[]");
   } catch {
-    presets = [];
+    legacyPresets = [];
   }
-  if (!Array.isArray(presets)) presets = [];
+  if (!Array.isArray(legacyPresets)) legacyPresets = [];
+  try { presets = (await api("/api/views")).views; }
+  catch { presets = []; notice("Saved views are temporarily unavailable."); }
+  $("import-presets").hidden = !legacyPresets.length;
   await refreshStatus();
   await selectCamera(cameras[0]?.id);
   renderPresets();
@@ -927,7 +931,13 @@ $("follow-latest").onclick = async () => {
   await follower.start();
 };
 $("volume-button").onclick = () => ($("volume-dialog").open = true);
-$("views-button").onclick = () => ($("views-dialog").open = true);
+$("views-button").onclick = async () => {
+  $("views-dialog").open = true;
+  try {
+    presets = (await api("/api/views")).views;
+    renderPresets();
+  } catch { notice("Could not refresh saved views. Check your connection."); }
+};
 $("recordings-button").onclick = () => {
   $("recordings-dialog").open = true;
 };
@@ -1200,7 +1210,7 @@ $("save-preset").onclick = () => {
   $("preset-name").value = $("presets").value;
   $("preset-dialog").open = true;
 };
-$("confirm-preset").onclick = () => {
+$("confirm-preset").onclick = async () => {
   const name = $("preset-name").value.trim();
   if (!name) {
     $("preset-name").focus();
@@ -1216,28 +1226,51 @@ $("confirm-preset").onclick = () => {
     layout: $("media-grid").dataset.layout,
     quality: player.quality,
   };
-  const next = [...presets.filter((p) => p.name !== name), view];
+  $("confirm-preset").disabled = true;
   try {
-    localStorage.setItem(presetKey, JSON.stringify(next));
-    presets = next;
+    presets = (await api("/api/views", {method:"PUT", body:JSON.stringify(view)})).views;
     renderPresets();
     $("presets").value = name;
     updatePresetActions();
     $("preset-dialog").open = false;
   } catch {
     notice(
-      "This browser could not save the view. Check its storage permissions.",
+      "Could not save this view to your account. Check your connection and try again.",
     );
+  } finally {
+    $("confirm-preset").disabled = false;
   }
 };
-$("delete-preset").onclick = () => {
-  const next = presets.filter((p) => p.name !== $("presets").value);
+$("delete-preset").onclick = async () => {
+  const name = $("presets").value;
+  $("delete-preset").disabled = true;
   try {
-    localStorage.setItem(presetKey, JSON.stringify(next));
-    presets = next;
+    presets = (await api("/api/views", {method:"DELETE", body:JSON.stringify({name})})).views;
     renderPresets();
   } catch {
-    notice("This browser could not remove the saved view.");
+    notice("Could not remove the saved view. Check your connection and try again.");
+  } finally {
+    updatePresetActions();
+  }
+};
+$("import-presets").onclick = async () => {
+  $("import-presets").disabled = true;
+  try {
+    for (const old of legacyPresets.slice(0,20)) {
+      if (!old || presets.some(p => p.name === old.name)) continue;
+      const ids = [...new Set(Array.isArray(old.ids) ? old.ids : [])].filter(id => cameras.some(c => c.id === id)).slice(0,12);
+      if (!ids.length) continue;
+      const view = {name:old.name, ids, layout:["auto","side","stack","focus"].includes(old.layout) ? old.layout : "auto", quality:old.quality === "economy" ? "economy" : "original"};
+      presets = (await api("/api/views", {method:"PUT", body:JSON.stringify(view)})).views;
+    }
+    localStorage.removeItem(presetKey);
+    legacyPresets = [];
+    $("import-presets").hidden = true;
+  } catch {
+    notice("Some browser views could not be imported. Your existing account views are preserved; you can retry.");
+  } finally {
+    renderPresets();
+    $("import-presets").disabled = false;
   }
 };
 $("presets").onchange = updatePresetActions;

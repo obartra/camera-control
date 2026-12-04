@@ -46,3 +46,7 @@ Set `AUTO_EVENT_CLIPS=true` in the single web process. After the event quiet win
 Automatic copies survive web restarts and source retention. They are kept in a separate **1 GB shared local store for up to seven days**, oldest first; this is bounded convenience storage, not a permanent archive. The event list exposes a direct authenticated download when ready. Late alerts invalidate an old range and schedule an updated copy. Original objects are never rewritten. Events that were evicted are not endlessly regenerated.
 
 Missing source coverage is retried. Processing delays over 20 minutes appear in health checks and notifications. The automatic worker never turns a test email into an event. Verify a real camera alert before describing the integration as working end to end.
+
+## Saved views across devices
+
+Saved camera groups, focus order, layout and quality belong to the signed-in account. Up to twenty views sync through the server; different users have independent lists. Updates and removals affect one named view, so saving a view does not replace another device's unrelated changes. Reopen Saved views to refresh. Older browser-only views remain available through **Import browser views**; importing does not overwrite existing account names.

@@ -81,6 +81,18 @@ def create_app(settings=None, store=None):
             return jsonify(error="notifications_not_configured"), 409
         return jsonify(url=settings.ntfy_url)
 
+    @app.route('/api/views', methods=['GET', 'PUT', 'DELETE'])
+    def saved_views():
+        from . import views
+        try:
+            if request.method == 'PUT':
+                views.save(settings, g.username, request.get_json(silent=True))
+            elif request.method == 'DELETE':
+                views.remove(settings, g.username, request.get_json(silent=True))
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        return jsonify(views=views.listing(settings, g.username))
+
     @app.before_request
     def guard():
         if request.host != settings.origin.split("://", 1)[1]:
