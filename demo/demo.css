@@ -1,0 +1,5 @@
+.demo-help { cursor: pointer; white-space: nowrap; }
+#demo-about { color: #e6edf3; background: #101820; border: 1px solid #33433e; border-radius: 12px; max-width: 32rem; padding: 24px; line-height: 1.6; }
+#demo-about::backdrop { background: #000a; }
+#demo-about a { color: #84dfbc; }
+#app:has(#demo-banner:not([hidden])) .stage::after { content: "DEMO · GENERATED FOOTAGE"; position: absolute; top: 6px; right: 8px; padding: 3px 6px; color: #e6c788; background: #17140de6; font-size: 10px; z-index: 20; opacity: 1; pointer-events: none; }
