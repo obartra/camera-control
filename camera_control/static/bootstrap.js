@@ -1,4 +1,5 @@
 import "/assets/install.js";
+import { parseRecordingLink, rememberRecordingLink, restoreRecordingLink, recordingHash } from "/assets/recording-link.js";
 const $ = (id) => document.getElementById(id);
 let viewer;
 async function openViewer() {
@@ -65,7 +66,20 @@ async function start() {
       "Sign-in was not completed. Use an authorized Google account and try again.";
     history.replaceState(null, "", "/");
   }
-  if (config.signed_in) await openViewer();
+  let bookmarkStore;
+  try { bookmarkStore = sessionStorage; } catch {}
+  const pending = restoreRecordingLink(bookmarkStore);
+  if (!location.hash && pending) history.replaceState(null, "", "/" + recordingHash(pending));
+  if (config.signed_in) {
+    await openViewer();
+  } else {
+    // Capture only when leaving for Google. Normal visits must not resume an old bookmark.
+    $("google-login").addEventListener("click", () => {
+      rememberRecordingLink(bookmarkStore, location.hash);
+    });
+    if (parseRecordingLink(location.hash))
+      $("login-error").textContent = "Sign in to open the selected recording.";
+  }
 }
 start().catch((e) => {
   $("login-error").textContent = e.message;

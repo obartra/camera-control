@@ -11,6 +11,8 @@ import {
 import { FollowLatest } from "/assets/follow.js";
 import { initializeClips } from "/assets/clips.js";
 import { ViewerFullscreen } from "/assets/viewport.js";
+import { parseRecordingLink } from "/assets/recording-link.js";
+let pendingLinkedTime = null;
 const $ = (id) => document.getElementById(id);
 let cameras = [],
   camera = null,
@@ -153,7 +155,11 @@ export async function boot({ startAtLatest = true } = {}) {
   catch { presets = []; notice("Saved views are temporarily unavailable."); }
   $("import-presets").hidden = !legacyPresets.length;
   await refreshStatus();
-  await selectCamera(cameras[0]?.id, { latest: startAtLatest });
+  const target = parseRecordingLink(location.hash);
+  const validTarget = target && cameras.some(c => c.id === target.camera);
+  await selectCamera(validTarget ? target.camera : cameras[0]?.id,
+    { latest: target ? false : startAtLatest, at: validTarget ? target.at : null });
+  if (target && !validTarget) notice("The camera in this recording link is not available.");
   renderPresets();
   clearInterval(refreshTimer);
   refreshTimer = setInterval(async () => {
@@ -252,7 +258,7 @@ function showFailure() {
     "Could not load recordings. Check the connection and try selecting the date again.",
   );
 }
-async function selectCamera(id, { latest = true } = {}) {
+async function selectCamera(id, { latest = true, at = null } = {}) {
   follower.stop();
   camera = cameras.find((c) => c.id === id);
   if (!camera) {
@@ -265,7 +271,8 @@ async function selectCamera(id, { latest = true } = {}) {
   renderCameras();
   $("camera-name").textContent = camera.name;
   updateTimezone();
-  $("date").value = localDay(camera.newest || Date.now() / 1000);
+  pendingLinkedTime = at;
+  $("date").value = localDay(at ?? camera.newest ?? Date.now() / 1000);
   // Start directly at the newest completed edge. Preparing the day's first
   // recording here wastes a cold download before Follow latest can begin.
   data = null;
@@ -273,9 +280,10 @@ async function selectCamera(id, { latest = true } = {}) {
   notice("");
   $("coverage").textContent = "Finding latest recordings…";
   if (latest) await follower.start();
-  else await loadDay();
+  else await loadDay(at);
 }
-async function loadDay() {
+async function loadDay(target = null) {
+  pendingLinkedTime = target;
   const sequence = ++loadSequence;
   clearPlayer();
   data = null;
@@ -287,14 +295,16 @@ async function loadDay() {
     );
     if (sequence !== loadSequence) return;
     data = result;
-    selection = data.clips[0]?.start || data.start;
+    selection = target ?? data.clips[0]?.start ?? data.start;
     await loadSyncDay();
     if (sequence !== loadSequence) return;
     setView(selection);
     renderClips();
     $("coverage").textContent =
       `${duration(data.covered_seconds)} recorded · ${data.mode === "motion" ? "event recording" : "continuous recording"}`;
-    if (selectedClips().length) {
+    if (target !== null) {
+      await openLinkedTime(target);
+    } else if (selectedClips().length) {
       const first = selectedClips().sort((a, b) => a.start - b.start)[0];
       selection = first.start;
       setView(selection);
@@ -549,6 +559,7 @@ function updateSeekControls() {
   $("next").disabled=tracking || !(data?.clips || []).some(c=>c.start>selection+.1);
 }
 function selectTime(t, play = player.playing) {
+  pendingLinkedTime = null;
   if (!data) return;
   const bounded=recordingTime(t,availableRanges());
   if(bounded===null) return;
@@ -638,6 +649,7 @@ $("expand-lanes").onclick = () => {
 };
 async function choose(clip, target = clip.start, play = false) {
   if (!clip) return;
+  pendingLinkedTime = null;
   follower.stop();
   notice("");
   await player.seek(target, play);
@@ -836,6 +848,32 @@ $("test-alert").onclick = async () => {
   }
 };
 
+async function openLinkedTime(target) {
+  selection = target;
+  setView(target);
+  const clip = data?.clips.find(c => c.start <= target && c.end > target);
+  if (clip) {
+    pendingLinkedTime = null;
+    await choose(clip, target, false);
+  } else {
+    player.time = target;
+    $("clip-clock").textContent = formatTime(target);
+    $("playback-state").textContent = "Recording unavailable";
+    player.panes.forEach(p => player.overlay(p, "No archived recording at this time yet."));
+    notice("This recording has not arrived, is in a gap, or has expired. The timeline will check for arriving footage automatically.");
+  }
+}
+window.addEventListener("hashchange", () => {
+  const target = parseRecordingLink(location.hash);
+  if (!target || $("app").hidden) return;
+  changeSelection(async () => {
+    if (!cameras.some(c => c.id === target.camera)) {
+      notice("The camera in this recording link is not available."); return;
+    }
+    await selectCamera(target.camera, {latest:false, at:target.at});
+  }).catch(showFailure);
+});
+
 async function refreshTimeline() {
   if (!camera || !data) return;
   const cid = camera.id,
@@ -847,6 +885,7 @@ async function refreshTimeline() {
   data = result;
   await loadSyncDay();
   renderClips();
+  if (pendingLinkedTime !== null) await openLinkedTime(pendingLinkedTime);
   draw();
   $("coverage").textContent =
     `${duration(data.covered_seconds)} recorded · ${data.mode === "motion" ? "event recording" : "continuous recording"}`;
@@ -970,6 +1009,7 @@ $("browse-mode").onclick = () => {
   player.setPlaying(false);
 };
 $("follow-latest").onclick = async () => {
+  pendingLinkedTime = null;
   if (follower.busy) return;
   notice("");
   $("speed").value = "1";
@@ -1151,6 +1191,7 @@ async function toggleCamera(id) {
   else notice("Select up to 12 cameras. Deselect one to add another.");
 }
 async function applySelection(ids) {
+  pendingLinkedTime = null;
   ++focusGeneration;
   const play = player.playing,
     following = follower.enabled,
