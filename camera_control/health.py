@@ -49,6 +49,11 @@ def state_set(settings, key, value):
 def status(settings, now=None, infrastructure=False):
     now = now or time.time()
     issues, cameras = [], []
+    if os.environ.get('LIVE_PREVIEW_DIR'):
+        from .live import Live
+        preview = Live(os.environ['LIVE_PREVIEW_DIR']).read()
+        if preview is None:
+            issues.append({'id':'live-preview','message':'Near-live preview is unavailable; completed archive uploads remain independent'})
     external = state_get(settings, "external_monitor_seen")
     if settings.monitor_token and (not external or not now-1800 < external <= now+30):
         issues.append({"id": "external-monitor", "message": "Independent outage checks have not reported in the last 30 minutes"})

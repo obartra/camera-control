@@ -1,3 +1,4 @@
+import { updateLive, tickLive } from "/assets/live-player.js";
 // UTC is the playback authority. Neither camera's video element owns the clock.
 export function mediaTime(run, utc) {
   const part = run.parts.find((p) => p.start <= utc && utc < p.end);
@@ -80,6 +81,8 @@ export class ArchivePlayer {
       p.wrap?.classList.remove("has-picture");
     }
     p.video.onerror = null;
+    if (p.frameCallback !== undefined) p.video.cancelVideoFrameCallback?.(p.frameCallback);
+    p.frameCallback = undefined;
     p.hls?.destroy();
     p.hls = null;
     p.run = null;
@@ -89,6 +92,8 @@ export class ArchivePlayer {
     p.video.load();
   }
   reset({ hold = false } = {}) {
+    this.live = null;
+    this.liveEstimated = false;
     this.generation++;
     this.controller?.abort();
     this.controller = null;
@@ -109,6 +114,7 @@ export class ArchivePlayer {
     this.panes.forEach((p) => this.release(p, hold));
   }
   cancel(id) {
+    if (!id) return;
     this.api(`/api/playback/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
   }
   async prepare(start, replace, signal) {
@@ -224,7 +230,15 @@ export class ArchivePlayer {
       this.emit();
     }
   }
+  updateLive(snapshot, play, options) { updateLive(this, snapshot, play, options); }
   setPlaying(value) {
+    if (this.live) {
+      this.playing = value;
+      if (value) this.time = this.live.target;
+      this.lastTick = performance.now();
+      this.emit();
+      return;
+    }
     if (this.time >= this.end && (this.edgeWaiting || this.atEnd)) {
       this.playing = value && this.follow;
       this.emit();
@@ -264,20 +278,31 @@ export class ArchivePlayer {
   attach(p, run, position) {
     this.release(p, true);
     p.run = run;
+    p.video.disableRemotePlayback = Boolean(run.live);
+    if (run.live && p.video.requestVideoFrameCallback) {
+      const started = performance.now();
+      p.frameCallback = p.video.requestVideoFrameCallback(() => {
+        if (p.run === run && p.wrap) p.wrap.dataset.previewStartupMs = String(Math.round(performance.now()-started));
+      });
+    }
     this.applyAudio();
     const fail = () => {
       p.failed = true;
-      this.playing = false;
-      this.overlay(p, "Stream unavailable. Press Play to retry.");
-      this.message(
-        "A stream could not play. Press Play to rebuild playback, or download the original.",
-      );
+      if (!run.live) this.playing = false;
+      this.overlay(p, run.live ? "Reconnecting to preview…" : "Stream unavailable. Press Play to retry.");
+      if (run.live) this.liveRecovering = true;
+      this.message(run.live ? "Preview connection interrupted. Retrying automatically…" :
+        "A stream could not play. Press Play to rebuild playback, or download the original.");
       this.emit();
     };
     p.video.onerror = fail;
     if (globalThis.Hls?.isSupported()) {
       const hls = (p.hls = new globalThis.Hls({
         enableWorker: false,
+        lowLatencyMode: Boolean(run.live),
+        liveSyncDuration: 4,
+        liveMaxLatencyDuration: 10,
+        maxLiveSyncPlaybackRate: 1.1,
         startPosition: position,
         maxBufferLength: this.ids.length > 4 ? 8 : 20,
         maxMaxBufferLength: this.ids.length > 4 ? 12 : 30,
@@ -298,6 +323,7 @@ export class ArchivePlayer {
     } else fail();
   }
   sync(force = false) {
+    if (this.live) return;
     if (!this.window || this.preparing) return;
     let waiting = false;
     const present = [];
@@ -402,6 +428,7 @@ export class ArchivePlayer {
     const now = performance.now();
     const elapsed = Math.min((now - this.lastTick) / 1000, 0.5);
     this.lastTick = now;
+    if (this.live) { tickLive(this, elapsed); return; }
     if (!this.window || this.preparing || (!this.playing && !this.waiting)) return;
     if (this.playing && !this.waiting) this.time += elapsed * this.speed;
     if (this.time >= this.end) {

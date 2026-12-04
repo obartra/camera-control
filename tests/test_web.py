@@ -214,7 +214,8 @@ def test_follow_latest_is_authenticated_scoped_and_changes_on_new_upload(
     assert empty["start"] is None and empty["end"] is None
     first = call(client, "/api/follow?cameras=e330").json
     assert first["start"] == 1796310000 and first["end"] == 1796310008
-    assert set(first) == {"start", "end", "revision"}
+    assert set(first) == {"start", "end", "revision", "live"}
+    assert first["live"] is None
     assert first == call(client, "/api/follow?cameras=e330").json
     _, add = archive
     add("camera/e330/Room_00_20261203100008.mp4")

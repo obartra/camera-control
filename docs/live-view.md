@@ -2,7 +2,7 @@
 
 “Live” in this product means continuously following completed server recordings, with an explicit delay. It does **not** require a direct connection to the camera, RTSP, a home VPN or router changes.
 
-The Follow latest uploads control starts near the newest indexed recording, starting twelve seconds behind the archive edge where coverage permits. Clicking Follow latest again returns to the newest indexed footage rather than retaining accumulated delay. It checks the local index every ten seconds through authenticated `/api/follow?cameras=...`. The existing index worker discovers completed objects independently, normally on its one-minute loop; playback adds no direct bucket polling.
+The Follow latest uploads control starts near the newest indexed recording, starting twelve seconds behind the archive edge where coverage permits. Clicking Follow latest again returns to the newest indexed footage rather than retaining accumulated delay. It checks local preview/index metadata every two seconds through authenticated `/api/follow?cameras=...`. The existing index worker discovers completed objects independently, normally on its one-minute loop; playback adds no direct bucket polling.
 
 The shared player keeps play intent when it reaches the newest available recording. It displays “Waiting for next upload”, freezes the clock, and checks for new indexed data. New uploads extend the queue without restarting the current file; the player prefetches the next bounded playlist. If it was already waiting at the edge, it rebuilds there and resumes from the same UTC position without a page reload. Window handoff can cause a brief preparation buffer. This is a sequence of authenticated HLS windows, not a permanently open live camera connection.
 
@@ -14,8 +14,12 @@ The server returns only bounded metadata for configured camera IDs. Source keys,
 
 Downloads are available from the shared transport for the current camera/recording and beside every item in the recordings list. They serve the original uploaded file, with its original quality and audio, through authenticated download endpoints. The recordings drawer also supports stitched exports of ranges up to thirty minutes, with visible placeholders for internal gaps. Automatic motion-event copies use a separate bounded local store; see [operations](operations.md).
 
-## Growing uploads: remaining integration work
+## Arriving-video preview
 
-Playback of an unfinished upload is not implemented. The current reader trusts completed, immutable objects. Backblaze documents [Live Read](https://www.backblaze.com/docs/cloud-storage-enable-live-read-with-the-s3-compatible-api), but it requires opt-in headers when the uploader starts each multipart upload and is listed as a private preview. A reader-only change cannot enable it for existing uploads.
+An optional read-only SFTPGo observer can now expose complete fragments while an
+upload is growing. It bypasses archive completion/indexing for Follow latest,
+with no changes to the uploader or camera. See [near-live preview](near-live.md)
+for deployment, permissions, fallback behavior, limits and verification status.
 
-The alternative is a bounded local spool in the independent upload service, with a durable queue to B2 and a separate read-only path for producing fragments. That changes ingestion and needs a staged test of interrupted transfers, retries, disk-full backpressure, duplicate filenames, crash recovery and transition from growing to completed objects. Continuous uploads must survive viewer failure. This remains a separate integration; Follow latest continues to consume completed files automatically.
+Backblaze Live Read is not required. The completed archive behavior above remains
+the fallback when preview is not configured or selected cameras lack a feed.

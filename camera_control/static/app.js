@@ -842,7 +842,7 @@ const player = new ArchivePlayer({
       notice("");
     $("playback-hint").textContent = follower.enabled
       ? follower.hasFootage
-        ? `${duration(Math.max(0, Date.now() / 1000 - time))} behind`
+        ? `${player.live ? "Preview · " : ""}${player.liveEstimated ? "~" : ""}${duration(Math.max(0, Date.now() / 1000 - time))} behind`
         : "Waiting for first upload"
       : "";
     if (follower.enabled && time > viewEnd - 10) setView(time);
@@ -1314,7 +1314,8 @@ $("quality").onchange = async (e) => {
       ? "Preparing a smaller stream. The first conversion can take a moment; originals stay available."
       : "",
   );
-  await player.seek(selection, play);
+  if (follower.enabled) await follower.start({ play: follower.wanted });
+  else await player.seek(selection, play);
 };
 $("layouts").addEventListener("click", (event) => {
   const button = event.target.closest("[data-layout]");

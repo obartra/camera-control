@@ -56,6 +56,9 @@ def create_app(settings=None, store=None):
     static = Path(__file__).parent / "static"
     playback = Playback(settings, store)
     app.extensions["playback"] = playback
+    from .live import Live
+    live = Live(os.environ.get("LIVE_PREVIEW_DIR", ""))
+    app.extensions["live"] = live
     exports = Exports(settings, playback)
     app.extensions["exports"] = exports
     from .event_clips import EventClips
@@ -476,7 +479,7 @@ def create_app(settings=None, store=None):
                 )
         revision = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
         if not rows:
-            return jsonify(start=None, end=None, revision=revision)
+            return jsonify(start=None, end=None, revision=revision, live=live.snapshot(ids))
         end = min(time.time(), max(r["end"] for r in rows))
         # Follow the newest completed footage. Upload cadence already imposes
         # delay; do not add another whole recording interval of replay.
@@ -485,7 +488,38 @@ def create_app(settings=None, store=None):
         start = (
             target if covering else min(r["start"] for r in rows if r["end"] > target)
         )
-        return jsonify(start=start, end=end, revision=revision)
+        return jsonify(start=start, end=end, revision=revision, live=live.snapshot(ids))
+
+    @app.get("/api/live/<cid>/<epoch>.m3u8")
+    def live_manifest(cid, epoch):
+        if not get_camera(cid):
+            return jsonify(error="unknown_camera"), 404
+        result = live.manifest(cid, epoch)
+        if result is None:
+            return jsonify(error="live_preview_unavailable"), 503
+        return Response(result, mimetype="application/vnd.apple.mpegurl")
+
+    @app.get("/api/live/<cid>/assets/<name>")
+    def live_asset(cid, name):
+        if not get_camera(cid):
+            return jsonify(error="unknown_camera"), 404
+        stream = live.asset(cid, name)
+        if stream is None:
+            return jsonify(error="live_fragment_expired"), 410
+        def chunks():
+            try:
+                while chunk := stream.read(65536):
+                    if not auth.current_user(settings, request.cookies.get(auth.COOKIE)):
+                        break
+                    yield chunk
+            finally:
+                stream.close()
+        # Preserve request context for session revalidation during streaming.
+        from flask import stream_with_context
+        if request.method == 'HEAD':
+            stream.close()
+            return Response(mimetype="video/mp4")
+        return Response(stream_with_context(chunks()), mimetype="video/mp4")
 
     @app.get("/api/cameras/<cid>/moment")
     def moment(cid):
