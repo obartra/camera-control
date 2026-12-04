@@ -113,7 +113,7 @@ export function initializeIcons() {
     download: ["Download", "Download current clip (original file)"],
     "pan-back": ["ChevronLeft", "Earlier on timeline"],
     "pan-next": ["ChevronRight", "Later on timeline"],
-    "save-preset": ["BookmarkPlus", "Save view in this browser"],
+    "save-preset": ["BookmarkPlus", "Save view to your account"],
     "delete-preset": ["Trash2", "Remove selected saved view"],
     "health-button": ["Activity", "Archive health"],
   };

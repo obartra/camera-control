@@ -8,7 +8,7 @@ Every two minutes, the deployed timer inventories all file versions and uploaded
 
 Unfinished uploads older than 24 hours are cancelled. Recent uploads are preserved. Listing and completion can race, so a disappeared multipart upload is treated as completed/cancelled, while other storage errors fail the run. The next run inventories again. Reports are written atomically only after successful work; a failed cleanup leaves an older timestamp that health checks flag.
 
-This is a soft capacity target, not a billing ceiling. Incoming uploads and listing snapshots can briefly exceed it. Local playback/export caches occupy separately bounded server disk. Event metadata does not pin original recordings. Download important clips before their sources age out.
+This is a soft capacity target, not a billing ceiling. Incoming uploads and listing snapshots can briefly exceed it. Local playback/export caches occupy separately bounded server disk. Event metadata does not pin original recordings. When automatic event copies are enabled, they have a separate local retention window described below. Download important clips to keep them permanently.
 
 Tests cover pagination, global ordering, multiple versions, namespace rejection, dry runs, deletion failure, partial-upload accounting and stale-versus-active upload handling.
 
@@ -37,3 +37,16 @@ Run the workflow manually with `send_test=true` and confirm receipt. Simulate tr
 Use the isolated `camera_control.mail_receiver` service with its own non-login user and private environment. It requires implicit TLS, one exact sender/recipient identity and a 48-character random password. Text-only emails, bounded sizes/rates/connections, no relay, no outbound connections, and no access to viewer/storage credentials are intentional restrictions.
 
 Configure the camera for text-only motion alerts, ideally at 30-second intervals. Test delivery, then verify a real alert's timestamp and grouping before setting `motion_source=email`. A test email is recorded as a transport test and never creates an event. Camera push notifications alone do not reach this service. Receiver liveness is monitored separately from motion: an empty apartment need not generate alerts.
+
+
+## Automatically prepared event clips
+
+Set `AUTO_EVENT_CLIPS=true` in the single web process. After the event quiet window and an additional one-minute grace, the app waits for complete pre/post-roll coverage and prepares one stitched MP4. Interactive playback preparation takes priority before a job starts; conversion shares the same serialized processing budget and can still delay a later seek. A continuous event over 30 minutes is labeled explicitly and remains available for manual shorter-range exports.
+
+Automatic copies survive web restarts and source retention. They are kept in a separate **1 GB shared local store for up to seven days**, oldest first; this is bounded convenience storage, not a permanent archive. The event list exposes a direct authenticated download when ready. Late alerts invalidate an old range and schedule an updated copy. Original objects are never rewritten. Events that were evicted are not endlessly regenerated.
+
+Missing source coverage is retried. Processing delays over 20 minutes appear in health checks and notifications. The automatic worker never turns a test email into an event. Verify a real camera alert before describing the integration as working end to end.
+
+## Saved views across devices
+
+Saved camera groups, focus order, layout and quality belong to the signed-in account. Up to twenty views sync through the server; different users have independent lists. Updates and removals affect one named view, so saving a view does not replace another device's unrelated changes. Reopen Saved views to refresh. Older browser-only views remain available through **Import browser views**; importing does not overwrite existing account names.

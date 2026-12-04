@@ -20,10 +20,10 @@ Camera Control turns camera uploads into a private, installable web app. Browse 
 ## A calmer way to review recordings
 
 - **Follow latest.** Open directly at the newest completed footage. When the archive catches up, playback resumes automatically; while waiting, the last frame stays visible.
-- **One timeline, up to twelve views.** Shared play/pause, volume, speed and time, with automatic grids, stacked and focus layouts. Save camera selections as browser-local presets.
+- **One timeline, up to twelve views.** Shared play/pause, volume, speed and time, with automatic grids, stacked and focus layouts. Save camera selections as account-synced presets.
 - **Move through time.** Pick a date, jump to a time, zoom and pan the timeline, or skip ten seconds. Recording gaps stay visible instead of disappearing into a seamless-looking fiction.
 - **Keep a moment.** Download originals, stitch a time range into an MP4, or capture a JPEG and use your phone's share sheet.
-- **Find motion.** Connect authenticated, text-only camera email alerts. Events include ten seconds before the first alert and sixty seconds after the last; nearby alerts merge into one window.
+- **Find motion.** Connect authenticated, text-only camera email alerts. Events include ten seconds before the first alert and sixty seconds after the last; nearby alerts merge into one window. Completed events can be prepared automatically as downloadable MP4s.
 - **Make yourself at home.** Compact desktop, portrait and landscape layouts; home-screen installation; an expanded-view fallback when native fullscreen is unavailable.
 - **Know what is working.** Shared storage usage, per-camera upload freshness, receiver health, ntfy alerts, and an independent outage check.
 
@@ -76,7 +76,7 @@ The default camera pool rolls from **100 GB down to 95 GB**, including completed
 - “Latest” means **completed uploads**, not a direct camera stream or playback of a growing upload.
 - Twelve views are supported; twelve high-resolution feeds on a small VPS still need workload-specific testing.
 - The 480p playback option is an on-demand conversion, not automatic adaptive bitrate or compression of the cloud archive.
-- Motion events need a tested alert source. Events alone do not preserve footage beyond rolling retention; export and download important moments.
+- Motion events need a tested alert source. Automatic copies have a separate seven-day / 1 GB local limit and a 30-minute per-event limit; download important moments for permanent retention.
 - Phone installation, sharing and fullscreen behavior depend on the browser. Offline launch shows a connection notice, not offline recordings.
 - Notification acceptance is not proof of phone delivery. External GitHub checks are best-effort, and the app warns when they stop checking in.
 

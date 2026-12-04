@@ -88,7 +88,7 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
       const result = await api(`/api/cameras/${camera.id}/events?date=${encodeURIComponent(date)}`);
       if (version !== generation || camera.id !== getCamera()?.id || date !== getDate()) return;
       $('event-status').textContent = result.source === 'none'
-        ? 'Automatic motion alerts are not connected. Reolink push notifications do not reach this archive.'
+        ? (result.last_received?.kind === 'test' ? 'Email transport test received; awaiting a real camera motion alert. Automatic capture is not yet verified.' : 'Automatic motion alerts are not connected. Reolink push notifications do not reach this archive.')
         : `Alert source: ${result.source}${result.last_received ? ` · last ${result.last_received.kind} received ${new Date(result.last_received.received_at*1000).toLocaleString()}` : ' · awaiting first message'}. An empty list does not confirm there was no motion.`;
       $('event-list').replaceChildren();
       for (const event of result.events) {
@@ -102,6 +102,14 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
         save.disabled = !['available','available_with_gaps'].includes(event.state);
         save.onclick = () => open(event.start,event.end);
         row.append(watch,state,save); $('event-list').append(row);
+        if (event.saved_clip?.state === 'ready') {
+          const download = document.createElement('a'); download.className='button';
+          download.href=`/api/events/${event.id}/download`; download.textContent='Download saved clip';
+          download.title=`Automatic copy · expires ${new Date(event.saved_clip.expires*1000).toLocaleString()}`;
+          row.append(download);
+        } else if (event.saved_clip) {
+          state.textContent += ` · clip ${event.saved_clip.state.replaceAll('_',' ')}`;
+        }
       }
     } catch { $('event-status').textContent = 'Could not load events. Try refreshing.'; }
   }

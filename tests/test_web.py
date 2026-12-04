@@ -308,3 +308,29 @@ def test_brand_metadata_uses_configured_origin_and_public_icons(web):
                 assert call(client, attrs["href"]).status_code == 200
 
     Links().feed(text)
+
+
+def test_saved_event_download_requires_session_and_supports_ranges(settings, web):
+    import time
+    from camera_control.db import connect
+
+    client, _, _ = web
+    path = settings.data_dir / 'event-clips' / ('a' * 32 + '.mp4')
+    path.write_bytes(b'0123456789')
+    with connect(settings) as con:
+        eid = con.execute("INSERT INTO motion_events(camera_id,first_at,last_at) VALUES('e330',100,110)").lastrowid
+        con.execute("INSERT INTO event_clips(event_id,first_at,last_at,state,filename,bytes,created,expires) VALUES(?,100,110,'ready',?,10,?,?)",
+                    (eid, path.name, time.time(), time.time()+60))
+    url = f'/api/events/{eid}/download'
+    assert call(client, url).status_code == 401
+    login(client)
+    response = call(client, url, headers={'Range': 'bytes=2-5'})
+    assert response.status_code == 206 and response.data == b'2345'
+    assert response.headers['Content-Range'] == 'bytes 2-5/10'
+    assert response.headers['Cache-Control'] == 'no-store'
+    assert 'attachment' in response.headers['Content-Disposition']
+    response = call(client, url, 'HEAD')
+    assert response.status_code == 200 and response.data == b''
+    with connect(settings) as con:
+        con.execute('UPDATE motion_events SET last_at=111 WHERE id=?', (eid,))
+    assert call(client, url).status_code == 410

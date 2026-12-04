@@ -72,3 +72,11 @@ Playback replacement is scoped to a random per-page client identity. Two tabs ma
 Preparation exposes safe stage/percentage metadata (queued, downloading, remuxing/converting), not object names or credentials. A fresh production latest-file request completed in 19.2 seconds; its HLS manifest and final segment passed. No footage was displayed or exported by that check. The initial production index was complete. Failures now log their safe reason and quality for subsequent diagnosis.
 
 A compact storage-used/limit control is visible below the timeline and opens the existing health/storage drawer. It distinguishes indexed estimates and stale authoritative measurements. Browser-tested at 390px width with no horizontal overflow; shared-storage details and the near-edge start were verified using generated footage. Inspection of the reported Chrome CSP source showed an injected wrapper whose inner try block was empty, rather than application playback code. CSP remains unchanged. The install-banner console message accompanies the custom Install button and is unrelated to video loading.
+
+## Operations and account views
+
+The branded README was checked on GitHub, using generated twelve-camera footage. Python tests cover unfinished-upload capacity, stale-part cancellation, notification transitions, the restricted independent-monitor token, persistent automatic clip expiry/capacity, authenticated range downloads, and per-account saved-view isolation/limits. The local suite now has 113 Python cases and 22 JavaScript cases; builds and syntax checks pass on Python 3.13 / Node 22. GitHub additionally checks Python 3.12.
+
+The independent workflow ran successfully outside the camera server. The on-server notification worker has taken over from the legacy notification timer. Recent uploads, retention freshness and receiver liveness passed after deployment. A service accepting a notification or a synthetic SMTP test does not establish phone delivery or real camera motion timing; both remain human/device verification steps.
+
+Generated-demo browser checks confirmed a saved account view survives reload. Older browser views have an explicit import action; server names are preserved during imports. Automatic event exports were tested across source boundaries and survive disposable export cleanup; original cloud objects are not modified.
