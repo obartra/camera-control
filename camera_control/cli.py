@@ -30,6 +30,8 @@ def run_worker(settings, store, notify=False, stop=None):
             report = status(settings, infrastructure=True)
             if notify:
                 notify_changes(settings, report)
+                from .motion_notifications import notify_motion
+                notify_motion(settings)
             stop.wait(max(5, 60 - (time.monotonic() - started)))
 
 

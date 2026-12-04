@@ -32,6 +32,27 @@ This separate bearer credential exposes only web/background liveness. It cannot 
 
 Run the workflow manually with `send_test=true` and confirm receipt. Simulate transitions in tests instead of stopping a production service. GitHub schedules can be delayed or disabled after repository inactivity; this is best-effort monitoring rather than an uptime SLA. Each authenticated check registers its arrival. The on-server monitor warns if none arrives for 30 minutes. GitHub/ntfy/network failures can still affect delivery.
 
+## Motion notifications and recording links
+
+With `worker --notify` and `NTFY_URL` configured, a received motion event sends one
+notification per grouped event. Repeated alerts extending the same window and
+late alerts joining existing windows do not send duplicates. Failed submissions
+retry on later worker cycles for up to fifteen minutes after the first alert;
+older events are not replayed as a notification backlog. The worker normally
+checks once a minute. A crash between remote acceptance and the local receipt
+can cause a duplicate; ntfy acceptance still does not prove phone delivery.
+
+The notification click URL opens `/#camera=<id>&at=<UTC-seconds>`, starting ten
+seconds before the first alert. No credential is embedded; normal sign-in and
+email allowlisting still apply. A short-lived browser-session bookmark preserves
+the target during Google sign-in. Playback opens paused at the requested time,
+not at the latest recording. If the file is still uploading, the timeline checks
+for it every minute; gaps or expired recordings are shown as unavailable.
+
+Motion email reception, event storage, clip preparation and outbound notifications
+are distinct stages. Reolink push notifications alone do not reach this service.
+Service-health notifications do not correspond to a footage timestamp.
+
 ## Camera email alerts
 
 Use the isolated `camera_control.mail_receiver` service with its own non-login user and private environment. It requires implicit TLS, one exact sender/recipient identity and a 48-character random password. Text-only emails, bounded sizes/rates/connections, no relay, no outbound connections, and no access to viewer/storage credentials are intentional restrictions.

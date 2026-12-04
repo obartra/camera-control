@@ -35,6 +35,10 @@ CREATE TABLE IF NOT EXISTS event_clips(
  filename TEXT, bytes INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL,
  expires REAL NOT NULL DEFAULT 0, retry_after REAL NOT NULL DEFAULT 0, error TEXT
 );
+CREATE TABLE IF NOT EXISTS motion_notifications(
+ camera_id TEXT NOT NULL, at REAL NOT NULL, accepted REAL NOT NULL,
+ PRIMARY KEY(camera_id,at)
+);
 CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS saved_views(
  username TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL,

@@ -16,16 +16,20 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def send(url, message=None):
+def send(url, message=None, *, click=None):
     """No credentials/URLs in errors; no redirect forwarding to another destination."""
     parsed = urlparse(url)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username:
         return False
     try:
+        headers = {"Content-Type": "text/plain; charset=utf-8"}
+        if click is not None:
+            target = urlparse(click)
+            if target.scheme != "https" or not target.hostname or target.username or any(c in click for c in "\r\n"):
+                return False
+            headers.update({"Click": click, "Title": "Camera Control"})
         data = message.encode() if message is not None else None
-        request = Request(
-            url, data=data, headers={"Content-Type": "text/plain; charset=utf-8"}
-        )
+        request = Request(url, data=data, headers=headers)
         with build_opener(NoRedirect()).open(request, timeout=8) as r:
             return 200 <= r.status < 300
     except Exception:
