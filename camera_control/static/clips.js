@@ -102,6 +102,14 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
         save.disabled = !['available','available_with_gaps'].includes(event.state);
         save.onclick = () => open(event.start,event.end);
         row.append(watch,state,save); $('event-list').append(row);
+        if (event.saved_clip?.state === 'ready') {
+          const download = document.createElement('a'); download.className='button';
+          download.href=`/api/events/${event.id}/download`; download.textContent='Download saved clip';
+          download.title=`Automatic copy · expires ${new Date(event.saved_clip.expires*1000).toLocaleString()}`;
+          row.append(download);
+        } else if (event.saved_clip) {
+          state.textContent += ` · clip ${event.saved_clip.state.replaceAll('_',' ')}`;
+        }
       }
     } catch { $('event-status').textContent = 'Could not load events. Try refreshing.'; }
   }

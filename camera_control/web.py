@@ -58,12 +58,17 @@ def create_app(settings=None, store=None):
     app.extensions["playback"] = playback
     exports = Exports(settings, playback)
     app.extensions["exports"] = exports
+    from .event_clips import EventClips
+    saved_events = EventClips(settings, exports)
+    app.extensions["event_clips"] = saved_events
+    if os.environ.get("AUTO_EVENT_CLIPS") == "true":
+        saved_events.start()
 
     @app.get("/monitor/health")
     def external_health():
         # A separate credential can inspect liveness only, never archive data.
         supplied = request.headers.get("Authorization", "")
-        if not settings.monitor_token or not hmac.compare_digest(supplied, "Bearer " + settings.monitor_token):
+        if not settings.monitor_token or not hmac.compare_digest(supplied.encode(), ("Bearer " + settings.monitor_token).encode()):
             return jsonify(error="not_found"), 404
         now = time.time()
         state_set(settings, "external_monitor_seen", now)
@@ -331,9 +336,16 @@ def create_app(settings=None, store=None):
             return jsonify(error="invalid_date"), 400
         # A local, trusted adapter must supply actual alerts. Push notifications
         # alone are not an event source, and an empty list never proves no motion.
-        return jsonify(events=events.list_events(settings, cid, start, end),
-                       source=camera.get("motion_source", "none"),
-                       last_received=state_get(settings,'motion_mail_'+cid),
+        items=events.list_events(settings, cid, start, end)
+        for item in items:
+            saved=saved_events.metadata(item['id'])
+            if saved and (saved['first_at']!=item['first_at'] or saved['last_at']!=item['last_at']):
+                saved={'state':'updating'}
+            item['saved_clip']=saved
+        received=state_get(settings,'motion_mail_'+cid)
+        return jsonify(events=items,
+                       source='email' if received else camera.get("motion_source", "none"),
+                       last_received=received,
                        pre_roll=events.PRE_ROLL, quiet_window=events.QUIET_WINDOW)
 
     @app.post("/api/exports")
@@ -352,9 +364,7 @@ def create_app(settings=None, store=None):
         result = exports.get(jid)
         return jsonify(result) if result else (jsonify(error="export_expired"), 410)
 
-    @app.route("/api/exports/<jid>/download", methods=["GET", "HEAD"])
-    def export_download(jid):
-        stream = exports.open(jid)
+    def download_clip(stream, name):
         if stream is None:
             return jsonify(error="export_unavailable"), 410
         size = os.fstat(stream.fileno()).st_size
@@ -382,10 +392,18 @@ def create_app(settings=None, store=None):
             stream.close()
         response.call_on_close(stream.close)
         response.headers.update({"Accept-Ranges": "bytes", "Content-Length": str(end-start+1),
-                                 "Content-Disposition": f'attachment; filename="camera-clip-{jid[:8]}.mp4"'})
+                                 "Content-Disposition": f'attachment; filename="{name}"'})
         if partial:
             response.headers["Content-Range"] = f"bytes {start}-{end}/{size}"
         return response
+
+    @app.route("/api/exports/<jid>/download", methods=["GET", "HEAD"])
+    def export_download(jid):
+        return download_clip(exports.open(jid), f'camera-clip-{jid[:8]}.mp4')
+
+    @app.route("/api/events/<int:event_id>/download", methods=["GET", "HEAD"])
+    def event_download(event_id):
+        return download_clip(saved_events.open(event_id), f'camera-event-{event_id}.mp4')
 
     @app.get("/api/cameras/<cid>/days")
     def days(cid):

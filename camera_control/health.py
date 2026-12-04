@@ -52,7 +52,7 @@ def status(settings, now=None, infrastructure=False):
     external = state_get(settings, "external_monitor_seen")
     if settings.monitor_token and (not external or not now-1800 < external <= now+30):
         issues.append({"id": "external-monitor", "message": "Independent outage checks have not reported in the last 30 minutes"})
-    if any(c.get('motion_source') == 'email' for c in settings.cameras):
+    if os.environ.get('MOTION_SPOOL') or any(c.get('motion_source') == 'email' for c in settings.cameras):
         try:
             spool=Path(os.environ['MOTION_SPOOL'])
             checked=json.loads((spool.parent/'heartbeat.json').read_text())['checked_at']
@@ -61,6 +61,12 @@ def status(settings, now=None, infrastructure=False):
         except (OSError,ValueError,TypeError,KeyError):
             issues.append({'id':'motion-receiver','message':'Motion email receiver is unavailable or its heartbeat is stale'})
     with connect(settings) as con:
+        if os.environ.get('AUTO_EVENT_CLIPS') == 'true':
+            behind=con.execute("""SELECT COUNT(*) FROM motion_events e LEFT JOIN event_clips c ON c.event_id=e.id
+                WHERE e.last_at BETWEEN ? AND ? AND (c.event_id IS NULL OR c.state IN ('waiting','preparing','failed'))""",
+                (now-86400,now-1200)).fetchone()[0]
+            if behind:
+                issues.append({'id':'event-clips','message':'Automatic event clips are waiting for recordings or processing for over 20 minutes'})
         indexed_bytes = con.execute(
             "SELECT COALESCE(SUM(size),0) FROM recordings WHERE status<>'missing'"
         ).fetchone()[0]

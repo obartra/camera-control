@@ -29,6 +29,12 @@ CREATE TABLE IF NOT EXISTS motion_signals(
  event_id INTEGER NOT NULL REFERENCES motion_events(id), PRIMARY KEY(camera_id,signal_id)
 );
 CREATE INDEX IF NOT EXISTS motion_signal_time ON motion_signals(camera_id,at);
+CREATE TABLE IF NOT EXISTS event_clips(
+ event_id INTEGER PRIMARY KEY REFERENCES motion_events(id) ON DELETE CASCADE,
+ first_at REAL NOT NULL, last_at REAL NOT NULL, state TEXT NOT NULL,
+ filename TEXT, bytes INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL,
+ expires REAL NOT NULL DEFAULT 0, retry_after REAL NOT NULL DEFAULT 0, error TEXT
+);
 CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS alerts(key TEXT PRIMARY KEY, active INTEGER NOT NULL,
  notified INTEGER NOT NULL DEFAULT 0, changed REAL NOT NULL);
