@@ -1388,6 +1388,7 @@ function updateLayout() {
 async function focusCamera(id) {
   if (camera?.id === id) return;
   stopEventReview();
+  pendingLinkedTime = null;
   clearEvents();
   const next = cameras.find((c) => c.id === id);
   if (!next || !selectedIds.includes(id)) return;

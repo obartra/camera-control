@@ -85,6 +85,9 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
     const camera = getCamera(), date = getDate(), version = generation;
     if (!camera) return;
     $('event-status').textContent = 'Loading motion events…';
+    $('event-list').replaceChildren();
+    $('play-events').disabled = true;
+    $('events-context').textContent = `${camera.name} · ${date} · ${camera.timezone}`;
     try {
       const result = await loadEvents();
       if (!result) return;
@@ -117,7 +120,10 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
           state.textContent += ` · clip ${event.saved_clip.state.replaceAll('_',' ')}`;
         }
       }
-    } catch { $('event-status').textContent = 'Could not load events. Try refreshing.'; }
+    } catch {
+      if (version === generation && camera.id === getCamera()?.id && date === getDate())
+        $('event-status').textContent = 'Could not load events. Try refreshing.';
+    }
   }
   $('motion-refresh').onclick = refreshEvents;
   $('events-dialog').addEventListener('wa-show',refreshEvents);
