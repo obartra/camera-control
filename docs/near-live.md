@@ -126,3 +126,10 @@ Forward is disabled while tracking latest and within ten seconds of the availabl
 edge. Navigation clamps to real coverage, not the end of the calendar day. Preview
 coverage appears in cyan, separate from green archived clips; gaps remain explicit.
 The server chooses the buffered target from coverage shared by selected cameras.
+
+Expanded playback uses the full viewport behind floating controls. During playback,
+controls, camera labels and the pointer fade after three seconds idle (sooner when
+the pointer leaves). Movement or a tap reveals them; the first tap only wakes the
+interface. Paused playback and keyboard-focused controls stay visible. The full
+camera picture is preserved without cropping, and reduced-motion preference is
+respected. Browser chrome may remain on mobile.

@@ -460,7 +460,7 @@ test("each player has a distinct tab identity and sends it for preparation", asy
 const { ViewerFullscreen } = await import('../camera_control/static/viewport.js');
 test('immersive viewer never requests native fullscreen and exits with Escape or toggle', async () => {
   const classes=new Set(), listeners={};let nativeCalls=0;
-  const element={classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key)},requestFullscreen:()=>{nativeCalls++;return new Promise(()=>{});}};
+  const element={addEventListener(){},classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key)},requestFullscreen:()=>{nativeCalls++;return new Promise(()=>{});}};
   const viewer=new ViewerFullscreen(element,()=>{},{addEventListener:(name,fn)=>listeners[name]=fn});
   await viewer.toggle();assert.ok(viewer.active && classes.has('window-fullscreen'));
   assert.equal(nativeCalls,0);
@@ -575,4 +575,20 @@ test('explicit preview rewind can load evicted browser-buffer data without resum
   liveModule.tickLive(player);
   assert.equal(pane.video.currentTime,4);assert.equal(pane.video.paused,true);
   assert.equal(player.liveSeekPending,false);
+});
+
+
+test('cinema controls hide only when idle, wake on tap, and preserve keyboard access', async () => {
+  const listeners={},docListeners={},classes=new Set();let timer,playing=true;
+  const element={addEventListener:(name,fn)=>listeners[name]=fn,contains:el=>el==='control',classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key)}};
+  const doc={activeElement:null,addEventListener:(name,fn)=>docListeners[name]=fn};
+  const viewer=new ViewerFullscreen(element,()=>{},doc,{isPlaying:()=>playing,schedule:fn=>{timer=fn;return 1;},cancel:()=>{timer=null;}});
+  await viewer.toggle();timer();assert.ok(classes.has('viewer-controls-hidden'));
+  let suppressed=0;listeners.pointerdown({preventDefault:()=>suppressed++,stopPropagation(){}});
+  assert.equal(viewer.hidden,false);listeners.click({preventDefault:()=>suppressed++,stopPropagation(){}});
+  assert.equal(suppressed,2);
+  playing=false;timer();assert.equal(viewer.hidden,false);
+  playing=true;listeners.pointermove({pointerType:'mouse'});timer();assert.equal(viewer.hidden,true);
+  doc.activeElement='control';docListeners.keydown({key:'Tab'});timer();assert.equal(viewer.hidden,false);
+  docListeners.keydown({key:'Escape'});assert.equal(viewer.active,false);assert.equal(timer,null);
 });
