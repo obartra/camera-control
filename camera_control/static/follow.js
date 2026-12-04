@@ -88,10 +88,8 @@ export class FollowLatest {
         // Rebuild at a held edge or for late changes within existing coverage.
         // Ordinary appended uploads extend the queue; the player prefetches them.
         // Keep the shared UTC position rather than jumping over unseen footage.
-        this.player.reset();
         this.player.follow = true;
-        this.player.time = target;
-        await this.player.seek(target, play);
+        await this.player.seek(target, play, { hold: !first, force: true });
       } else if (play !== this.player.playing) {
         await this.player.setPlaying(play);
       }

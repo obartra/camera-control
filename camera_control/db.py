@@ -20,6 +20,15 @@ CREATE TABLE IF NOT EXISTS login_attempts(address TEXT PRIMARY KEY, count INTEGE
  window_start REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS oauth_states(state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NULL,
  nonce TEXT NOT NULL, verifier TEXT NOT NULL, expires REAL NOT NULL, client_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS motion_events(
+ id INTEGER PRIMARY KEY, camera_id TEXT NOT NULL, first_at REAL NOT NULL, last_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS motion_event_camera ON motion_events(camera_id,first_at,last_at);
+CREATE TABLE IF NOT EXISTS motion_signals(
+ camera_id TEXT NOT NULL, signal_id TEXT NOT NULL, at REAL NOT NULL,
+ event_id INTEGER NOT NULL REFERENCES motion_events(id), PRIMARY KEY(camera_id,signal_id)
+);
+CREATE INDEX IF NOT EXISTS motion_signal_time ON motion_signals(camera_id,at);
 CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS alerts(key TEXT PRIMARY KEY, active INTEGER NOT NULL,
  notified INTEGER NOT NULL DEFAULT 0, changed REAL NOT NULL);

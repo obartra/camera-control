@@ -50,7 +50,36 @@ export class ArchivePlayer {
     this.ids = [...ids];
     return true;
   }
-  release(p) {
+  clearStill(p) {
+    if (p.still) {
+      p.still.hidden = true;
+      p.still.width = p.still.height = 0;
+    }
+    p.wrap?.classList.remove("is-held");
+  }
+  holdFrame(p) {
+    const v = p.video;
+    if (!p.still || v.readyState < 2 || !v.videoWidth || !v.videoHeight) return;
+    try {
+      // One in-memory thumbnail per tile; never persisted or uploaded.
+      const scale = Math.min(1, 640 / v.videoWidth, 360 / v.videoHeight);
+      p.still.width = Math.max(1, Math.round(v.videoWidth * scale));
+      p.still.height = Math.max(1, Math.round(v.videoHeight * scale));
+      p.still.getContext("2d").drawImage(v, 0, 0, p.still.width, p.still.height);
+      p.still.hidden = false;
+      p.wrap?.classList.add("is-held", "has-picture");
+    } catch {
+      this.clearStill(p);
+    }
+  }
+  release(p, hold = false) {
+    p.video.pause();
+    if (hold) this.holdFrame(p);
+    else {
+      this.clearStill(p);
+      p.wrap?.classList.remove("has-picture");
+    }
+    p.video.onerror = null;
     p.hls?.destroy();
     p.hls = null;
     p.run = null;
@@ -59,7 +88,7 @@ export class ArchivePlayer {
     p.video.removeAttribute("src");
     p.video.load();
   }
-  reset() {
+  reset({ hold = false } = {}) {
     this.generation++;
     this.controller?.abort();
     this.controller = null;
@@ -73,10 +102,11 @@ export class ArchivePlayer {
     this.preparing = false;
     this.waiting = false;
     this.edgeWaiting = false;
+    this.atEnd = false;
     this.bufferSince = null;
     this.slowNotified = false;
     this.playing = false;
-    this.panes.forEach((p) => this.release(p));
+    this.panes.forEach((p) => this.release(p, hold));
   }
   cancel(id) {
     this.api(`/api/playback/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
@@ -139,16 +169,17 @@ export class ArchivePlayer {
       throw err;
     }
   }
-  async seek(time, play = this.playing) {
+  async seek(time, play = this.playing, { hold = false, force = false } = {}) {
     const target = Math.max(0, time);
     // Seeking an empty time must not silently jump back to the last recording.
     play = play && (this.follow || target < this.end);
     this.time = target;
     this.playing = play;
+    this.edgeWaiting = this.atEnd = false;
     this.lastTick = performance.now();
     this.panes.forEach((p) => p.video.pause());
     if (
-      this.window &&
+      !force && this.window &&
       target >= this.window.start &&
       target < this.window.end &&
       performance.now() - this.window.received < 500000
@@ -157,7 +188,7 @@ export class ArchivePlayer {
       this.emit();
       return;
     }
-    this.reset();
+    this.reset({ hold });
     this.time = target;
     this.playing = play;
     this.preparing = true;
@@ -194,6 +225,11 @@ export class ArchivePlayer {
     }
   }
   setPlaying(value) {
+    if (this.time >= this.end && (this.edgeWaiting || this.atEnd)) {
+      this.playing = value && this.follow;
+      this.emit();
+      return;
+    }
     if (
       value &&
       (!this.window ||
@@ -220,12 +256,13 @@ export class ArchivePlayer {
       p.video.volume = this.volume;
     }
   }
-  overlay(p, text) {
+  overlay(p, text, state = "buffering") {
     p.overlay.hidden = !text;
     p.overlay.textContent = text;
+    if (p.wrap) p.wrap.dataset.state = text ? state : "ready";
   }
   attach(p, run, position) {
-    this.release(p);
+    this.release(p, true);
     p.run = run;
     this.applyAudio();
     const fail = () => {
@@ -270,7 +307,9 @@ export class ArchivePlayer {
       const position = run ? mediaTime(run, this.time) : null;
       if (position === null) {
         p.video.pause();
-        this.overlay(p, "No recording at this time");
+        this.clearStill(p);
+        p.wrap?.classList.remove("has-picture");
+        this.overlay(p, "No recording at this time", "gap");
         continue;
       }
       present.push(p);
@@ -293,6 +332,11 @@ export class ArchivePlayer {
         v.currentTime = position;
       v.playbackRate = this.speed;
       const ready = p.endedTail || (v.readyState >= 3 && !v.seeking);
+      if (ready) {
+        this.clearStill(p);
+        p.wrap?.classList.add("has-picture");
+        p.lastFrameUtc = this.time;
+      }
       waiting ||= !ready;
       this.overlay(p, ready ? "" : "Buffering…");
     }
@@ -361,27 +405,28 @@ export class ArchivePlayer {
     if (!this.window || this.preparing || (!this.playing && !this.waiting)) return;
     if (this.playing && !this.waiting) this.time += elapsed * this.speed;
     if (this.time >= this.end) {
-      if (this.follow) {
-        this.time = this.end;
-        this.edgeWaiting = true;
-        this.panes
-          .filter((p) => p.cid)
-          .forEach((p) => {
-            p.video.pause();
-            this.overlay(p, "Waiting for the next upload…");
-          });
-        this.emit();
-        return;
-      }
-      this.playing = false;
-      this.message("End of available recordings.");
+      const justReached = !this.edgeWaiting && !this.atEnd;
+      this.time = this.end;
+      this.edgeWaiting = this.follow;
+      this.atEnd = !this.follow;
+      this.waiting = false;
+      if (!this.follow) this.playing = false;
+      this.panes.filter((p) => p.cid).forEach((p) => {
+        p.video.pause();
+        if (p.wrap?.dataset.state !== "gap") {
+          if (justReached) this.holdFrame(p);
+          this.overlay(p, this.follow ? "Waiting for the next upload…" : "End of recordings", "held");
+        }
+      });
+      this.emit();
+      return;
     } else if (this.time >= this.window.end) {
       if (this.ahead) {
         const previous = this.window;
         this.window = this.ahead;
         this.ahead = null;
         this.cancel(previous.id);
-        this.panes.forEach((p) => this.release(p));
+        this.panes.forEach((p) => this.release(p, true));
       } else {
         this.time = this.window.end;
         if (this.prefetching) {
@@ -395,7 +440,7 @@ export class ArchivePlayer {
           this.emit();
           return;
         }
-        this.seek(this.time, this.playing);
+        this.seek(this.time, this.playing, { hold: true });
         return;
       }
     }
@@ -409,6 +454,7 @@ export class ArchivePlayer {
       playing: this.playing,
       waiting: this.waiting || this.preparing,
       edgeWaiting: this.edgeWaiting,
+      atEnd: this.atEnd,
       preparationText: this.preparing ? this.preparationText : "",
     });
   }

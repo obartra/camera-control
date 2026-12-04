@@ -8,6 +8,8 @@ import {
   normalizeTime,
 } from "/assets/view-model.js";
 import { FollowLatest } from "/assets/follow.js";
+import { initializeClips } from "/assets/clips.js";
+import { ViewerFullscreen } from "/assets/viewport.js";
 const $ = (id) => document.getElementById(id);
 let cameras = [],
   camera = null,
@@ -105,6 +107,9 @@ async function api(path, options = {}) {
   return body;
 }
 function signOutUI() {
+  clipTools.reset();
+  captureGeneration++;
+  viewerFullscreen.close().catch(() => {});
   clearInterval(refreshTimer);
   refreshTimer = null;
   follower.stop();
@@ -112,6 +117,7 @@ function signOutUI() {
   for (const id of [
     "health-dialog",
     "recordings-dialog",
+    "snapshot-dialog",
     "views-dialog",
     "preset-dialog",
     "volume-dialog",
@@ -364,10 +370,12 @@ function draw() {
   const canvas = $("timeline"),
     box = canvas.getBoundingClientRect(),
     ratio = window.devicePixelRatio || 1;
-  const laneCount = expandedLanes
+  const compact = matchMedia("(orientation: landscape) and (max-height: 600px) and (max-width: 1100px)").matches;
+  const expanded = expandedLanes && !compact;
+  const laneCount = expanded
     ? selectedIds.length
     : Math.min(2, selectedIds.length);
-  const height = expandedLanes ? 26 + laneCount * 18 : 64;
+  const height = compact ? 40 : expanded ? 26 + laneCount * 18 : 64;
   canvas.parentElement.style.height = `${height}px`;
   const pixelWidth = Math.max(1, Math.round(box.width * ratio)),
     pixelHeight = Math.round(height * ratio);
@@ -419,7 +427,7 @@ function draw() {
     ctx.lineTo(px, height);
     ctx.stroke();
   }
-  if (expandedLanes) {
+  if (expanded) {
     selectedIds.forEach((id, i) => {
       const d = timelines.get(id);
       lane(
@@ -435,10 +443,10 @@ function draw() {
       ctx.fillText(cameras.find((c) => c.id === id).name, 5, 32 + i * 18);
     });
   } else {
-    lane(data.clips, 22, 21, "#34d399", data.gaps);
+    lane(data.clips, compact ? 18 : 22, compact ? 11 : 21, "#34d399", data.gaps);
     const others = selectedIds.filter((id) => id !== camera.id);
     if (others.length) {
-      lane([], 47, 13, "#60a5fa");
+      lane([], compact ? 32 : 47, compact ? 6 : 13, "#60a5fa");
       if (
         !densityCache ||
         densityCache.timelines !== timelines ||
@@ -458,9 +466,9 @@ function draw() {
         ctx.fillStyle = `rgba(96,165,250,${0.2 + (0.8 * band.count) / others.length})`;
         ctx.fillRect(
           x(band.start),
-          47,
+          compact ? 32 : 47,
           Math.max(1, x(band.end) - x(band.start)),
-          13,
+          compact ? 6 : 13,
         );
       }
     }
@@ -800,7 +808,7 @@ const player = new ArchivePlayer({
   api,
   panes: [],
   message: (message) => notice(message),
-  update: ({ time, playing, waiting, edgeWaiting, preparationText }) => {
+  update: ({ time, playing, waiting, edgeWaiting, atEnd, preparationText }) => {
     if (!data) return;
     if (!dragging) selection = time;
     setIcon(
@@ -823,16 +831,19 @@ const player = new ArchivePlayer({
         : "Waiting for first upload"
       : "";
     if (follower.enabled && time > viewEnd - 10) setView(time);
-    const atEdge = edgeWaiting && playing;
-    $("stage-status").hidden = !atEdge;
-    $("stage-status").textContent =
-      "Waiting for the next upload · checking automatically";
+    const atEdge = edgeWaiting;
+    $("stage-status").hidden = !atEdge && !atEnd;
+    $("stage-status").classList.toggle("is-checking", atEdge && playing);
+    $("stage-status").textContent = atEnd
+      ? "End of recordings · last frame held"
+      : playing ? "Waiting for next upload · resumes automatically"
+        : "Latest available frame · paused";
     document.querySelector(".stage").classList.toggle("waiting-edge", atEdge);
     $("preparation").hidden = !waiting || edgeWaiting;
     for (const p of player.panes)
       p.overlay.setAttribute("aria-hidden", String(atEdge));
     $("playback-state").textContent =
-      edgeWaiting && playing
+      atEnd ? "End of recordings" : edgeWaiting && playing
         ? "Waiting for next upload"
         : waiting
           ? preparationText || "Buffering…"
@@ -909,14 +920,68 @@ $("views-button").onclick = () => ($("views-dialog").open = true);
 $("recordings-button").onclick = () => {
   $("recordings-dialog").open = true;
 };
+const clipTools = initializeClips({ api, getCamera: () => camera, getTime: () => selection, getDate: () => $("date").value, getEnd: () => Math.max(0,...(data?.clips || []).map(c => c.end)), selectTime, formatTime });
+let capturedImage = null, captureGeneration = 0;
+$("capture-image").onclick = async () => {
+  const pane = player.panes.find((p) => p.cid === camera?.id);
+  if (!pane || pane.wrap.dataset.state === "gap" || !pane.wrap.classList.contains("has-picture")) {
+    notice("Play a recording before capturing an image.");
+    return;
+  }
+  const version = ++captureGeneration;
+  const frameTime = pane.lastFrameUtc || selection, cameraName = camera.name;
+  const held = !pane.still.hidden;
+  const source = held ? pane.still : pane.video;
+  const width = held ? source.width : source.videoWidth;
+  const height = held ? source.height : source.videoHeight;
+  if (!width || !height) return;
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, 3840 / width, 2160 / height);
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  try {
+    canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", .92));
+    if (!blob) throw Error("No image");
+    if (version !== captureGeneration) return;
+    const time = frameTime;
+    const name = `camera-${pane.cid}-${new Date(time * 1000).toISOString().replaceAll(":", "-")}.jpg`;
+    if (capturedImage) URL.revokeObjectURL(capturedImage.url);
+    capturedImage = { file: new File([blob], name, { type: "image/jpeg" }), url: URL.createObjectURL(blob) };
+    // Data URL is confined to this dialog; no footage or image is uploaded.
+    $("snapshot-preview").src = canvas.toDataURL("image/jpeg", .92);
+    $("snapshot-detail").textContent = `${cameraName} · ${formatTime(time)} · ${canvas.width} × ${canvas.height}${held ? " · held-frame preview" : ""}`;
+    $("snapshot-download").href = capturedImage.url;
+    $("snapshot-download").download = name;
+    $("snapshot-message").textContent = "";
+    $("snapshot-share").hidden = !navigator.canShare?.({ files: [capturedImage.file] });
+    $("snapshot-dialog").open = true;
+  } catch { notice("This frame could not be captured. Try again once video has loaded."); }
+  finally { canvas.width = canvas.height = 0; }
+};
+$("snapshot-share").onclick = async () => {
+  if (!capturedImage) return;
+  try { await navigator.share({ files: [capturedImage.file], title: "Camera Control image" }); }
+  catch (error) {
+    if (error.name !== "AbortError") $("snapshot-message").textContent = "Sharing is unavailable here. Use Download JPEG, or save the preview image.";
+  }
+};
+$("snapshot-dialog").addEventListener("wa-after-hide", () => {
+  if (capturedImage) URL.revokeObjectURL(capturedImage.url);
+  capturedImage = null;
+  $("snapshot-preview").removeAttribute("src");
+  $("snapshot-download").removeAttribute("href");
+});
 $("dismiss-notice").onclick = () => notice("");
 $("rail-toggle").onclick = () => {
-  if (innerWidth <= 760) $("app").classList.toggle("rail-open");
+  const drawer = innerWidth <= 760 || $("app").classList.contains("viewer-expanded") ||
+    matchMedia("(orientation: landscape) and (max-height: 600px) and (max-width: 1100px)").matches;
+  if (drawer) $("app").classList.toggle("rail-open");
   else $("app").classList.toggle("rail-collapsed");
   $("rail-toggle").setAttribute(
     "aria-expanded",
     String(
-      innerWidth <= 760
+      drawer
         ? $("app").classList.contains("rail-open")
         : !$("app").classList.contains("rail-collapsed"),
     ),
@@ -976,6 +1041,13 @@ function buildPanes() {
     video.playsInline = true;
     video.muted = true;
     video.preload = "metadata";
+    const still = document.createElement("canvas");
+    still.className = "held-frame";
+    still.hidden = true;
+    still.setAttribute("aria-hidden", "true");
+    const frameNote = document.createElement("span");
+    frameNote.className = "frame-note";
+    frameNote.textContent = "Last recorded frame";
     const overlay = document.createElement("div");
     overlay.className = "placeholder";
     if (i === 0) overlay.id = "player-placeholder";
@@ -985,11 +1057,11 @@ function buildPanes() {
     label.title = "Focus this camera and show its recordings";
     label.onclick = () =>
       changeSelection(() => focusCamera(id)).catch(showFailure);
-    frame.append(video, overlay, label);
+    frame.append(video, still, overlay, label, frameNote);
     wrap.append(frame);
     $("media-grid").append(wrap);
     video.onloadedmetadata = () => fitFrame(wrap);
-    return { video, overlay, cid: id, wrap };
+    return { video, still, overlay, cid: id, wrap };
   });
   $("selected-count").textContent = `${selectedIds.length} / 12`;
   $("comparison-legend").hidden = selectedIds.length < 2;
@@ -1205,14 +1277,15 @@ $("layouts").addEventListener("click", (event) => {
   if (!button) return;
   setLayout(button.dataset.layout);
 });
-$("fullscreen").onclick = async () => {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await $("app").requestFullscreen();
-  } catch {
-    notice("Fullscreen is unavailable in this browser.");
-  }
-};
+const viewerFullscreen = new ViewerFullscreen($("app"), (active) => {
+  setIcon($("fullscreen"), active ? "Minimize" : "Maximize", active ? "Exit expanded viewer" : "Expand viewer");
+  $("fullscreen").setAttribute("aria-pressed", String(active));
+  $("app").classList.remove("rail-open");
+  requestAnimationFrame(updateLayout);
+});
+$("fullscreen").onclick = () => viewerFullscreen.toggle().catch(() => {
+  notice("Use your browser’s fullscreen control to return to the page.");
+});
 document.addEventListener("visibilitychange", () => {
   // Avoid silently skipping time while background tabs throttle timers/decoders.
   if (document.hidden) player.setPlaying(false);

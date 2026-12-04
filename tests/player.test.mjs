@@ -455,3 +455,45 @@ test("each player has a distinct tab identity and sends it for preparation", asy
   await player.prepare(100, true, new AbortController().signal);
   assert.equal(request.client, player.clientId);
 });
+
+const { ViewerFullscreen } = await import('../camera_control/static/viewport.js');
+test('expanded viewer works without fullscreen API, closes on Escape, and falls back on rejection', async () => {
+  const classes = new Set(), listeners = {};
+  const element = {classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key)}};
+  const doc = {addEventListener:(name,fn)=>listeners[name]=fn};
+  const viewer = new ViewerFullscreen(element,()=>{},doc);
+  await viewer.toggle();
+  assert.ok(classes.has('window-fullscreen'));
+  listeners.keydown({key:'Escape'});
+  assert.equal(viewer.active,false);
+  element.requestFullscreen=async()=>{throw Error('unsupported')};
+  await viewer.toggle();
+  assert.ok(viewer.active && viewer.fallback);
+  await viewer.close();
+  element.requestFullscreen=async()=>{doc.fullscreenElement=element};
+  doc.exitFullscreen=async()=>{doc.fullscreenElement=null};
+  await viewer.toggle();
+  assert.ok(viewer.active && !viewer.fallback);
+  await viewer.toggle();
+  assert.equal(viewer.active,false);
+});
+test('end of archive holds the last frame and never synchronizes into the empty interval', () => {
+  const {player,panes}=fixture();
+  let captured=0;
+  for(const p of panes){
+    p.video.videoWidth=1920;p.video.videoHeight=1080;
+    p.still={hidden:true,getContext:()=>({drawImage:()=>captured++})};
+    p.wrap={dataset:{state:'ready'},classList:{add(){},remove(){}}};
+  }
+  player.end=110;player.time=110;player.playing=true;
+  player.tick();
+  assert.equal(player.atEnd,true);
+  assert.equal(player.playing,false);
+  assert.equal(captured,2);
+  assert.equal(panes[0].still.hidden,false);
+  assert.equal(panes[0].wrap.dataset.state,'held');
+  player.setPlaying(false);
+  assert.equal(panes[0].still.hidden,false);
+  player.reset();
+  assert.equal(panes[0].still.hidden,true);
+});

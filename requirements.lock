@@ -27,3 +27,7 @@ cffi==2.1.1
 pycparser==3.12
 pyasn1==0.6.5
 pyasn1-modules==0.4.2
+
+aiosmtpd==1.4.6
+atpublic==6.0.2
+attrs==26.1.0

@@ -5,6 +5,7 @@ import hashlib
 from html import escape
 import json
 import time
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -16,6 +17,8 @@ from .db import initialize, connect
 from .health import status, send, state_set
 from .media import day_bounds, timeline
 from .playback import Playback, PlaybackError
+from . import events
+from .exports import Exports
 from .storage import make_store, MissingObject, ObjectChanged, StoreUnavailable
 
 
@@ -52,6 +55,8 @@ def create_app(settings=None, store=None):
     static = Path(__file__).parent / "static"
     playback = Playback(settings, store)
     app.extensions["playback"] = playback
+    exports = Exports(settings, playback)
+    app.extensions["exports"] = exports
 
     @app.before_request
     def guard():
@@ -295,6 +300,74 @@ def create_app(settings=None, store=None):
 
     def get_camera(cid):
         return next((c for c in settings.cameras if c["id"] == cid), None)
+
+    @app.get("/api/cameras/<cid>/events")
+    def camera_events(cid):
+        from .health import state_get
+        camera = get_camera(cid)
+        if not camera:
+            return jsonify(error="unknown_camera"), 404
+        try:
+            start, end = day_bounds(request.args.get("date", ""), camera["timezone"])
+        except ValueError:
+            return jsonify(error="invalid_date"), 400
+        # A local, trusted adapter must supply actual alerts. Push notifications
+        # alone are not an event source, and an empty list never proves no motion.
+        return jsonify(events=events.list_events(settings, cid, start, end),
+                       source=camera.get("motion_source", "none"),
+                       last_received=state_get(settings,'motion_mail_'+cid),
+                       pre_roll=events.PRE_ROLL, quiet_window=events.QUIET_WINDOW)
+
+    @app.post("/api/exports")
+    def create_export():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify(error="invalid_export_interval"), 400
+        try:
+            result = exports.create(body.get("camera"), body.get("start"), body.get("end"))
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 409
+        return jsonify(result), 202
+
+    @app.get("/api/exports/<jid>")
+    def export_status(jid):
+        result = exports.get(jid)
+        return jsonify(result) if result else (jsonify(error="export_expired"), 410)
+
+    @app.route("/api/exports/<jid>/download", methods=["GET", "HEAD"])
+    def export_download(jid):
+        stream = exports.open(jid)
+        if stream is None:
+            return jsonify(error="export_unavailable"), 410
+        size = os.fstat(stream.fileno()).st_size
+        try:
+            start, end, partial = byte_range(request.headers.get("Range"), size)
+        except ValueError:
+            stream.close()
+            return Response(status=416, headers={"Content-Range": f"bytes */{size}"})
+        stream.seek(start)
+        token = request.cookies.get(auth.COOKIE)
+        def chunks():
+            try:
+                remaining = end - start + 1
+                while remaining and auth.current_user(settings, token):
+                    chunk = stream.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                    yield chunk
+            finally:
+                stream.close()
+        response = Response(chunks() if request.method != "HEAD" else (),
+                            status=206 if partial else 200, mimetype="video/mp4")
+        if request.method == "HEAD":
+            stream.close()
+        response.call_on_close(stream.close)
+        response.headers.update({"Accept-Ranges": "bytes", "Content-Length": str(end-start+1),
+                                 "Content-Disposition": f'attachment; filename="camera-clip-{jid[:8]}.mp4"'})
+        if partial:
+            response.headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        return response
 
     @app.get("/api/cameras/<cid>/days")
     def days(cid):

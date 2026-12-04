@@ -196,7 +196,8 @@
                 <option value="economy">480p · Low bandwidth</option></select
               ><a id="download" class="button" aria-disabled="true"
                 >Download original clip</a
-              ><wa-button id="fullscreen">Fullscreen viewer</wa-button>
+              ><wa-button id="capture-image">Capture image</wa-button
+              ><wa-button id="fullscreen">Expand viewer</wa-button>
             </div>
           </div>
           <div class="timeline-dock">
@@ -297,9 +298,36 @@
         <span id="clip-count"></span
         ><wa-button id="refresh">Refresh recordings</wa-button>
       </div>
+      <wa-button id="export-range">Export time range</wa-button>
+      <details class="motion-section"><summary>Motion events</summary>
+        <p id="event-status" class="muted"></p>
+        <p class="muted">10 seconds before the first alert through 60 seconds after the last. Alerts less than 60 seconds apart form one event. Export to keep clips beyond archive retention.</p>
+        <wa-button id="motion-refresh">Refresh events</wa-button>
+        <div id="event-list"></div>
+      </details>
       <p class="muted" id="recordings-camera"></p>
       <div id="clip-list" class="clip-list"></div
     ></wa-dialog>
+    <wa-dialog id="export-dialog" label="Export clip">
+      <p id="export-camera" class="muted"></p>
+      <div class="export-fields">
+        <label>From<input id="export-start" type="datetime-local" step="1" /></label>
+        <label>To<input id="export-end" type="datetime-local" step="1" /></label>
+      </div>
+      <p class="muted">One MP4 across recording boundaries, up to 720p. Gaps within the range are marked “No recording.” Exporting may slow playback preparation. Original files remain available in Recordings.</p>
+      <p class="muted">Temporary exports expire after one hour; only the two most recent are kept. Download a clip to preserve it.</p>
+      <p id="export-message" role="status"></p>
+      <a id="export-download" class="login-action" hidden>Download MP4</a>
+      <wa-button id="create-export" slot="footer">Create clip</wa-button>
+    </wa-dialog>
+    <wa-dialog id="snapshot-dialog" label="Captured image">
+      <img id="snapshot-preview" alt="Captured recording frame" />
+      <p id="snapshot-detail" class="muted"></p>
+      <p class="muted">On iPhone, tap Share and choose Save Image when offered. Download saves a JPEG to Files.</p>
+      <p id="snapshot-message" role="status"></p>
+      <a id="snapshot-download" class="login-action">Download JPEG</a>
+      <wa-button id="snapshot-share" slot="footer">Share / Save image</wa-button>
+    </wa-dialog>
     <dialog id="install-dialog" aria-labelledby="install-title">
       <h2 id="install-title">Install Camera Control</h2>
       <p>

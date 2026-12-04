@@ -437,6 +437,37 @@ wa-button[disabled] {
   height: 100%;
   object-fit: contain;
 }
+.held-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.frame-note {
+  display: none;
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 3;
+  font-size: 10px;
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: #070b11d9;
+  color: #b6c1cc;
+}
+.has-picture:not([data-state="ready"]) .frame-note { display: block; }
+.has-picture:not([data-state="ready"]) video,
+.has-picture:not([data-state="ready"]) .held-frame {
+  filter: saturate(.35) brightness(.65);
+}
+.has-picture .placeholder {
+  background: #06080b20;
+  color: #e0e8ed;
+  text-shadow: 0 1px 5px #000;
+}
+.has-picture[data-state="held"] .placeholder { visibility: hidden; }
 .tile-label {
   position: absolute;
   top: 6px;
@@ -504,15 +535,23 @@ wa-button[disabled] {
   padding: 8px 14px;
   font-size: 12px;
   color: #e6c788;
-  white-space: nowrap;
+  max-width: calc(100% - 24px);
+  text-align: center;
+  line-height: 1.4;
+  backdrop-filter: blur(12px);
 }
-.stage.waiting-edge .placeholder {
-  color: transparent;
-  background: #070b11;
+.stage-status.is-checking::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  border: 1.5px solid #e6c78830;
+  border-top-color: #e6c788;
+  border-radius: 50%;
+  animation: waiting-spin 1.5s linear infinite;
 }
-.stage.waiting-edge .video-frame video {
-  visibility: hidden;
-}
+@keyframes waiting-spin { to { transform: rotate(360deg); } }
 .preparation {
   position: absolute;
   bottom: 0;
@@ -1351,3 +1390,102 @@ body {
 #install-dialog::backdrop {
   background: #0009;
 }
+
+/* Expanded mode retains the shared clock, camera grid and a reachable exit. */
+#app.viewer-expanded {
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--bg);
+}
+#app.window-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  width: 100%;
+}
+.viewer-expanded .camera-sidebar { display: none; }
+.viewer-expanded.rail-open .camera-sidebar {
+  display: flex;
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 190px;
+  z-index: 20;
+  box-shadow: 15px 0 40px #0009;
+}
+
+/* Portrait: two compact control rows, full-width timeline, camera drawer. */
+@media (orientation: portrait) and (max-width: 760px) {
+  .stage-status { top: 12px; }
+  .media-grid[data-layout="auto"] { gap: 4px; }
+  .frame-note { font-size: 9px; bottom: 5px; left: 5px; }
+}
+
+/* Phone landscape: one control row and a shallow scrubber leave room for video.
+   Date, camera selection and timeline range stay reachable without rotation. */
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 1100px) {
+  .topbar {
+    height: 40px;
+    min-height: 40px;
+    display: flex;
+    gap: 4px;
+    padding: 0 6px;
+  }
+  .brand { gap: 4px; }
+  .brand strong, .brand .brand-mark, .timezone { display: none; }
+  .date-control { height: 40px; margin-left: auto; border: 0; gap: 0; }
+  #date { width: 112px; }
+  #time-jump { width: 76px; }
+  .top-actions { gap: 0; }
+  .camera-sidebar, .rail-collapsed .camera-sidebar { display: none; }
+  .rail-open .camera-sidebar {
+    display: flex;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 190px;
+    z-index: 20;
+  }
+  .recording-area { grid-template-rows: minmax(0, 1fr) 42px 44px; }
+  .player-controls { display: flex; padding: 0 5px; gap: 5px; }
+  .clock-status { align-items: flex-start; padding: 0; gap: 1px; }
+  .clock-status strong { font-size: 10px; }
+  .clock-status #playback-state { font-size: 9px; }
+  .clock-status .follow-delay { display: none; }
+  .play-options { border: 0; margin-left: auto; gap: 0; }
+  #quality { max-width: 84px; }
+  #audio-camera { max-width: 72px; }
+  #speed { width: 44px; }
+  .timeline-dock {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+  }
+  .timeline-heading { grid-column: 2; grid-row: 1; height: 40px; }
+  .timeline-focus, .timeline-dock .legend { display: none; }
+  .timeline-surface { grid-column: 1; grid-row: 1; height: 40px; }
+  .timeline-nav { gap: 0; }
+  #expand-lanes { display: none; }
+  .stage-status { top: 6px; font-size: 10px; padding: 5px 10px; }
+  .tile-label { top: 4px; left: 4px; font-size: 10px; }
+  .frame-note { font-size: 9px; bottom: 4px; left: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-status.is-checking::before, .preparation { animation: none; }
+}
+#snapshot-preview { display: block; width: 100%; max-height: 55dvh; object-fit: contain; border-radius: 6px; }
+#snapshot-download { display: inline-flex; min-height: 40px; padding: 8px 14px; align-items: center; }
+@media (max-width: 760px) {
+  .play-options { gap: 0; }
+  #audio-camera { max-width: 76px; }
+  #quality { max-width: 86px; }
+}
+
+.export-fields { display:grid; gap:12px; }
+.export-fields label { display:grid; gap:5px; }
+.export-fields input { min-width:0; width:100%; }
+.motion-section { margin:14px 0; border-top:1px solid var(--line); padding-top:12px; }
+.motion-section summary { cursor:pointer; font-weight:600; }
+.event-row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:8px 0; }
+#export-download { margin-top:12px; }

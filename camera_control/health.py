@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import socket
 import ssl
@@ -48,6 +49,14 @@ def state_set(settings, key, value):
 def status(settings, now=None, infrastructure=False):
     now = now or time.time()
     issues, cameras = [], []
+    if any(c.get('motion_source') == 'email' for c in settings.cameras):
+        try:
+            spool=Path(os.environ['MOTION_SPOOL'])
+            checked=json.loads((spool.parent/'heartbeat.json').read_text())['checked_at']
+            if not now-180 < checked <= now+30:
+                raise ValueError('stale')
+        except (OSError,ValueError,TypeError,KeyError):
+            issues.append({'id':'motion-receiver','message':'Motion email receiver is unavailable or its heartbeat is stale'})
     with connect(settings) as con:
         indexed_bytes = con.execute(
             "SELECT COALESCE(SUM(size),0) FROM recordings WHERE status<>'missing'"

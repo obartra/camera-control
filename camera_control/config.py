@@ -109,6 +109,8 @@ class Settings:
             ZoneInfo(c["timezone"])
             if c.get("mode", "continuous") not in {"continuous", "motion"}:
                 raise ValueError("Invalid recording mode")
+            if c.get("motion_source", "none") not in {"none", "email", "webhook"}:
+                raise ValueError("Invalid motion source")
         if not self.cameras:
             raise ValueError("Configure at least one camera")
         return self

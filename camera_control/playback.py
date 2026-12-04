@@ -110,6 +110,7 @@ class Playback:
         self.root = settings.data_dir / "playback-cache"
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self.processing = threading.Lock()
         self.sessions = {}
         self.worker = None
         self.closed = False
@@ -261,7 +262,8 @@ class Playback:
                     return
                 pending["state"] = "processing"
             try:
-                result = self._prepare(pending)
+                with self.processing:
+                    result = self._prepare(pending)
                 with self.lock:
                     pending["runs"] = result
                     pending["state"] = "ready"

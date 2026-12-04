@@ -4,6 +4,7 @@ import json
 import os
 import time
 import threading
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from .auth import set_password
 from .config import Settings
@@ -20,6 +21,8 @@ def run_worker(settings, store, notify=False, stop=None):
         pending = None
         while not stop.is_set():
             started = time.monotonic()
+            from .events import drain_spool
+            drain_spool(settings)
             if pending is None or pending.done():
                 if pending is not None:
                     pending.result()  # Let service supervision handle unexpected failures.
@@ -50,12 +53,18 @@ def main():
         help="Enable configured outbound alerts and heartbeat",
     )
     sub.add_parser("status", help="Show non-secret health summary")
+    sub.add_parser("motion", help="Ingest one trusted motion signal as JSON on stdin (camera, id, at). Does not connect an alert source.")
     p = sub.add_parser("serve", help="Loopback development server only")
     p.add_argument("--port", type=int, default=8091)
     args = parser.parse_args()
     settings = Settings.from_env()
     initialize(settings)
-    if args.command == "user":
+    if args.command == "motion":
+        from .events import ingest
+        signal = json.loads(sys.stdin.read(4097))
+        eid = ingest(settings, signal.get("camera"), signal.get("id"), signal.get("at"))
+        print(json.dumps({"event": eid}))
+    elif args.command == "user":
         password = getpass.getpass("New password (12+ characters): ")
         if password != getpass.getpass("Repeat password: "):
             parser.error("Passwords do not match")
