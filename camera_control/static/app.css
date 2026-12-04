@@ -1507,6 +1507,25 @@ body {
 .live-preview .has-picture video, .live-preview .has-picture .held-frame { filter:none; }
 .live-preview .has-picture .placeholder, .live-preview .frame-note { display:none; }
 .viewer-expanded:has(#demo:not([hidden])) .stage::after {
- content:"DEMO · Generated footage"; position:absolute; top:6px; right:8px;
+ content:"DEMO · Generated footage"; position:absolute; z-index:8; top:6px; right:8px;
  padding:3px 6px; color:#e6c788; background:#17140de6; font-size:10px; pointer-events:none;
+}
+
+/* Cinema view: video uses the whole viewport; controls float over the picture. */
+#app.viewer-expanded { padding:0; }
+.viewer-expanded .recording-area { position:relative; grid-template-rows:minmax(0,1fr); }
+.viewer-expanded .player-controls {
+ position:absolute; inset:auto 0 0; z-index:12; min-height:64px;
+ padding:24px max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+ background:linear-gradient(transparent, #06080be8); border:0;
+ opacity:1; transform:translateY(0); transition:opacity .2s ease, transform .2s ease;
+}
+.viewer-expanded .tile-label { transition:opacity .2s ease; }
+.viewer-expanded.viewer-controls-hidden .player-controls {
+ opacity:0; transform:translateY(6px); pointer-events:none;
+}
+.viewer-expanded.viewer-controls-hidden .tile-label { opacity:0; pointer-events:none; }
+.viewer-expanded.viewer-controls-hidden, .viewer-expanded.viewer-controls-hidden .stage * { cursor:none !important; }
+@media (prefers-reduced-motion: reduce) {
+ .viewer-expanded .player-controls, .viewer-expanded .tile-label { transition:none; }
 }

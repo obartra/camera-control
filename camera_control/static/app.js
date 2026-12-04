@@ -1372,7 +1372,7 @@ const viewerFullscreen = new ViewerFullscreen($("app"), (active) => {
   $("fullscreen").setAttribute("aria-pressed", String(active));
   $("app").classList.remove("rail-open");
   requestAnimationFrame(updateLayout);
-});
+}, document, { isPlaying: () => player.playing });
 $("fullscreen").onclick = () => viewerFullscreen.toggle();
 document.addEventListener("visibilitychange", () => {
   // Avoid silently skipping time while background tabs throttle timers/decoders.
