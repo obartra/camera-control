@@ -15,7 +15,7 @@ import struct
 import time
 import urllib.request
 from pathlib import Path
-from .live_mp4 import MAX_BOX, init_tracks, normalize
+from .live_mp4 import MAX_BOX, init_tracks, normalize, canonical_init
 from .media import recording_start
 
 MAX_TOTAL = 256_000_000
@@ -76,14 +76,19 @@ def discover(homes, proc=Path('/proc')):
 
 
 class Source:
-    def __init__(self, fd, identity, start, root):
+    def __init__(self, fd, identity, start, root, namespace="test", origin=None):
         self.file = Path(fd).open('rb')
         info = os.fstat(self.file.fileno())
         if (info.st_dev, info.st_ino) != identity:
             self.file.close()
             raise ValueError('buffer_changed')
         self.identity, self.start, self.root = identity, start, root
-        self.token = hashlib.sha256(f'{identity}:{start}'.encode()).hexdigest()[:24]
+        self.namespace = namespace
+        self.origin = start if origin is None else origin
+        if self.origin > start:
+            self.file.close()
+            raise ValueError("camera_clock_reversed")
+        self.token = hashlib.sha256(f'{identity}:{start}:{self.origin}'.encode()).hexdigest()[:24]
         self.position, self.duration = 0, 0
         self.init, self.tracks, self.clocks = b'', None, {}
         self.pending = None
@@ -122,6 +127,9 @@ class Source:
                     raise ValueError('init_too_large')
                 if kind == b'moov':
                     self.tracks = init_tracks(self.init)
+                    self.init = canonical_init(self.init)
+                    self.init_token = hashlib.sha256(self.namespace.encode() + self.init).hexdigest()[:24]
+                    self.clocks = {tid: round((self.start-self.origin)*track['scale']) for tid,track in self.tracks.items()}
             elif kind == b'moof' and self.tracks:
                 self.pending = (offset, data)
             elif kind == b'mdat' and self.pending:
@@ -140,10 +148,10 @@ class Source:
                 reserve = len(segment) + len(self.init) + 524288
                 if occupied + reserve > MAX_TOTAL or shutil.disk_usage(self.root).free < reserve + 512_000_000:
                     continue
-                init_name = self.token + '.mp4'
+                init_name = self.init_token + '.mp4'
                 if not (self.root / init_name).exists():
                     atomic(self.root / init_name, self.init)
-                name = f'{self.token}-{self.sequence}.m4s'
+                name = f'{self.init_token}-{int(self.token, 16)}{self.sequence:06d}.m4s'
                 atomic(self.root / name, segment)
                 occupied += len(segment) + len(self.init)
                 result.append(dict(name=name, init=init_name, start=start,
@@ -168,6 +176,7 @@ class Capture:
         self.sequence = {c['id']: 0 for c in self.cameras}
         self.discontinuities = {c['id']: 0 for c in self.cameras}
         self.last_init = {c['id']: None for c in self.cameras}
+        self.origins = {}
         # A new observer epoch prevents stale manifests being mistaken for continuity.
         self.epoch = os.urandom(12).hex()
         self.last_end = {c['id']: 0 for c in self.cameras}
@@ -176,7 +185,7 @@ class Capture:
         for row in rows:
             if row['start'] < self.last_end[cid] - .1:
                 continue
-            if self.last_init[cid] is not None and (self.last_init[cid] != row.get('init') or abs(row['start'] - self.last_end[cid]) > .1):
+            if self.last_init[cid] is not None and self.last_init[cid] != row.get('init'):
                 self.discontinuities[cid] += 1
             row['cc'] = self.discontinuities[cid]
             self.last_init[cid] = row.get('init')
@@ -205,7 +214,7 @@ class Capture:
                     self.append(cid, source.read(now))
                     source.close(); source = None
                 if source is None:
-                    source = Source(fd, (dev, ino), start, self.root)
+                    source = Source(fd, (dev, ino), start, self.root, cid, self.origins.setdefault(cid, start))
                     self.sources[cid] = source
                 self.append(cid, source.read(now))
             elif source:

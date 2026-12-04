@@ -158,3 +158,57 @@ def test_rollover_discontinuity_survives_an_empty_window(tmp_path):
     c.append('e330',[dict(start=100,end=102,init='one')]);c.rows['e330'].clear()
     c.append('e330',[dict(start=120,end=122,init='two')])
     assert c.rows['e330'][0]['cc']==1
+
+
+def test_init_identity_ignores_recording_creation_dates(fragments):
+    from camera_control.live_mp4 import canonical_init
+    _,data=fragments;data=data[:data.index(b'moof')-4]
+    changed=bytearray(data)
+    for kind in (b'mvhd',b'tkhd',b'mdhd'):
+        pos=changed.index(kind)+8
+        changed[pos:pos+8]=b'abcdefgh'
+    assert canonical_init(data)==canonical_init(bytes(changed))
+    assert b'iso6' in canonical_init(data)[:32]
+
+
+def test_separate_recordings_share_init_and_keep_absolute_decode_clock(fragments, tmp_path):
+    p,data=fragments;root=tmp_path/'ring';root.mkdir();st=p.stat();start=time.time()-20
+    a=Source(p,(st.st_dev,st.st_ino),start,root,'camera-one',start)
+    first=a.read(time.time());a.close()
+    second_file=tmp_path/'second.mp4';second_file.write_bytes(data);st=second_file.stat()
+    b=Source(second_file,(st.st_dev,st.st_ino),start+8,root,'camera-one',start)
+    second=b.read(time.time());b.close()
+    assert first[0]['init']==second[0]['init']
+    assert {r['name'] for r in first}.isdisjoint(r['name'] for r in second)
+    payload=(root/first[0]['init']).read_bytes()+b''.join((root/r['name']).read_bytes() for r in first+second)
+    result=subprocess.run(['ffprobe','-v','error','-select_streams','v','-show_entries','packet=pts_time','-of','json','-i','pipe:0'],input=payload,capture_output=True,check=True)
+    pts=[float(p['pts_time']) for p in json.loads(result.stdout)['packets']]
+    assert all(x<y for x,y in zip(pts,pts[1:]))
+    assert pts[-1]>13
+
+
+def test_one_hls_reader_consumes_both_recordings(fragments, tmp_path):
+    p,data=fragments;root=tmp_path/'ring';root.mkdir();st=p.stat();start=time.time()-20
+    source=Source(p,(st.st_dev,st.st_ino),start,root,'camera-one',start)
+    rows=source.read(time.time());source.close()
+    second=tmp_path/'next.mp4';second.write_bytes(data);st=second.stat()
+    source=Source(second,(st.st_dev,st.st_ino),start+8,root,'camera-one',start)
+    rows+=source.read(time.time());source.close()
+    value=dict(epoch='a'*24,updated=time.time(),cameras={'e330':dict(sequence=0,segments=rows)})
+    atomic(root/'index.json',json.dumps(value).encode())
+    manifest=Live(root).manifest('e330','a'*24).replace('/api/live/e330/assets/',str(root)+'/')+'#EXT-X-ENDLIST\n'
+    (root/'test.m3u8').write_text(manifest)
+    result=subprocess.run(['ffprobe','-v','error','-allowed_extensions','ALL','-select_streams','v','-show_entries','packet=pts_time','-of','json',str(root/'test.m3u8')],capture_output=True,check=True,timeout=20)
+    pts=[float(p['pts_time']) for p in json.loads(result.stdout)['packets']]
+    assert len(pts)==240
+    assert pts[-1]-pts[0]>13
+
+
+def test_restart_with_new_clock_origin_cannot_overwrite_published_segment(fragments,tmp_path):
+    p,_=fragments;root=tmp_path/'ring';root.mkdir();st=p.stat();start=time.time()-8
+    one=Source(p,(st.st_dev,st.st_ino),start,root,'camera-one',start-100)
+    before=one.read(time.time());one.close()
+    two=Source(p,(st.st_dev,st.st_ino),start,root,'camera-one',start)
+    after=two.read(time.time());two.close()
+    assert before[0]['init']==after[0]['init']
+    assert before[0]['name']!=after[0]['name']

@@ -155,3 +155,39 @@ def normalize(moof, mdat, source_offset, tracks, clocks):
         return box(b'moof', result)
     sized = render(0)
     return render(len(sized) + 8) + mdat, duration, next_clocks
+
+
+def canonical_init(data):
+    """HLS ISO6 initialization, stable across recordings with the same codecs.
+
+    Per-recording creation/modification/duration fields are not stream identity.
+    Preserve all codec/sample descriptions and track IDs unchanged.
+    """
+    def movie(payload):
+        output = b''
+        for kind, body in boxes(payload):
+            if kind in (b'trak', b'mdia'):
+                body = movie(body)
+            elif kind in (b'mvhd', b'tkhd', b'mdhd'):
+                body = bytearray(body)
+                if not body or body[0] not in (0, 1):
+                    raise ValueError('unsupported_init_clock')
+                version = body[0]
+                clock_end = 20 if version else 12
+                duration_start = (28 if version else 20) if kind == b'tkhd' else (24 if version else 16)
+                width = 8 if version else 4
+                if len(body) < duration_start + width:
+                    raise ValueError('truncated_init_clock')
+                body[4:clock_end] = bytes(clock_end-4)
+                body[duration_start:duration_start+width] = bytes(width)
+                body = bytes(body)
+            output += box(kind, body)
+        return output
+    result = box(b'ftyp', b'iso6' + bytes(4) + b'iso6mp41')
+    found = False
+    for kind, body in boxes(data):
+        if kind == b'moov':
+            result += box(kind, movie(body)); found = True
+    if not found:
+        raise ValueError('missing_movie_header')
+    return result
