@@ -29,7 +29,7 @@ export function updateLive(player, snapshot, play, { jump = false } = {}) {
   player.lastLiveUpdate = performance.now();
   // Following is a current preview. Recover accumulated buffering delay instead
   // of preserving minutes of backlog; explicit pause is never overridden.
-  if (jump || (play && (snapshot.target - player.time > 8 || player.time > snapshot.end)))
+  if (jump || (play && (snapshot.target - player.time > 4 || player.time > snapshot.end)))
     player.time = snapshot.target;
   player.emit();
 }
@@ -42,6 +42,7 @@ export function tickLive(player, elapsed) {
   for (const p of player.panes) {
     if (!p.cid) continue;
     const v = p.video;
+    v.playbackRate = player.speed;
     let position = null;
     if (p.hls) {
       const details = p.hls.latestLevelDetails || p.hls.levels?.[p.hls.currentLevel]?.details;

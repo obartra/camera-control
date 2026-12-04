@@ -64,13 +64,15 @@ class Live:
         lines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-INDEPENDENT-SEGMENTS',
                  f'#EXT-X-TARGETDURATION:{math.ceil(max(r["duration"] for r in rows))}',
                  f'#EXT-X-MEDIA-SEQUENCE:{camera["sequence"]}',
-                 f'#EXT-X-DISCONTINUITY-SEQUENCE:{camera.get("discontinuities", 0)}',
+                 f'#EXT-X-DISCONTINUITY-SEQUENCE:{rows[0].get("cc", camera.get("discontinuities", 0))}',
                  '#EXT-X-START:TIME-OFFSET=-4,PRECISE=YES']
         previous = None
+        previous_cc = None
         for row in rows:
+            if previous is not None and (row['init'] != previous or row.get('cc') != previous_cc):
+                lines.append('#EXT-X-DISCONTINUITY')
+            previous_cc = row.get('cc')
             if row['init'] != previous:
-                if previous is not None:
-                    lines.append('#EXT-X-DISCONTINUITY')
                 lines.append(f'#EXT-X-MAP:URI="/api/live/{cid}/assets/{row["init"]}"')
                 previous = row['init']
             stamp = datetime.fromtimestamp(row['start'], timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')

@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import stat
+import shutil
 import struct
 import time
 import urllib.request
@@ -93,6 +94,7 @@ class Source:
 
     def read(self, now):
         result = []
+        occupied = sum(p.stat().st_size for p in self.root.iterdir() if p.is_file())
         size = os.fstat(self.file.fileno()).st_size
         if size > 1_100_000_000 or size < self.position:
             raise ValueError('unsupported_buffer_size')
@@ -133,11 +135,17 @@ class Source:
                     continue
                 if start > now + 5:
                     raise ValueError('camera_clock_ahead')
+                # Enforce the shared bound before each write, even on first attach
+                # to twelve large uploads. Dropping preview bytes cannot block FTP.
+                reserve = len(segment) + len(self.init) + 524288
+                if occupied + reserve > MAX_TOTAL or shutil.disk_usage(self.root).free < reserve + 512_000_000:
+                    continue
                 init_name = self.token + '.mp4'
                 if not (self.root / init_name).exists():
                     atomic(self.root / init_name, self.init)
                 name = f'{self.token}-{self.sequence}.m4s'
                 atomic(self.root / name, segment)
+                occupied += len(segment) + len(self.init)
                 result.append(dict(name=name, init=init_name, start=start,
                                    duration=duration, end=start + duration, size=len(segment)))
         return result
@@ -159,6 +167,7 @@ class Capture:
         self.sources, self.rows = {}, {c['id']: [] for c in self.cameras}
         self.sequence = {c['id']: 0 for c in self.cameras}
         self.discontinuities = {c['id']: 0 for c in self.cameras}
+        self.last_init = {c['id']: None for c in self.cameras}
         # A new observer epoch prevents stale manifests being mistaken for continuity.
         self.epoch = os.urandom(12).hex()
         self.last_end = {c['id']: 0 for c in self.cameras}
@@ -167,6 +176,10 @@ class Capture:
         for row in rows:
             if row['start'] < self.last_end[cid] - .1:
                 continue
+            if self.last_init[cid] is not None and (self.last_init[cid] != row.get('init') or abs(row['start'] - self.last_end[cid]) > .1):
+                self.discontinuities[cid] += 1
+            row['cc'] = self.discontinuities[cid]
+            self.last_init[cid] = row.get('init')
             self.rows[cid].append(row)
             self.last_end[cid] = row['end']
 
@@ -203,14 +216,10 @@ class Capture:
         # for requests that raced with the previous playlist.
         for cid, rows in self.rows.items():
             while rows and rows[0]['end'] < now - 40:
-                old = rows.pop(0); self.sequence[cid] += 1
-                if rows and old['init'] != rows[0]['init']:
-                    self.discontinuities[cid] += 1
+                rows.pop(0); self.sequence[cid] += 1
         while sum(r['size'] for rows in self.rows.values() for r in rows) > MAX_TOTAL // 2:
             cid = min((c for c in self.rows if self.rows[c]), key=lambda c: self.rows[c][0]['start'])
-            old = self.rows[cid].pop(0); self.sequence[cid] += 1
-            if self.rows[cid] and old['init'] != self.rows[cid][0]['init']:
-                self.discontinuities[cid] += 1
+            self.rows[cid].pop(0); self.sequence[cid] += 1
         payload = {'epoch': self.epoch, 'updated': now, 'cameras': {
             cid: {'sequence': self.sequence[cid], 'discontinuities': self.discontinuities[cid], 'segments': rows} for cid, rows in self.rows.items()}}
         atomic(self.root / 'index.json', json.dumps(payload).encode())

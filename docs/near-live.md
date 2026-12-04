@@ -70,7 +70,7 @@ home footage into the repository. Verify more than one upload rollover and
 unchanged archive uploads before enabling the UI. Physical iPhone/native HLS and
 twelve simultaneous real feeds need separate device/load verification.
 
-Initial verification: 121 Python tests on 3.12 and 3.13, plus 25 JavaScript tests.
+Initial verification: 123 Python tests on 3.12 and 3.13, plus 26 JavaScript tests.
 A five-minute real-buffer probe crossed two uploads with no decode errors; the
 median newest-fragment timestamp was 0.27 seconds behind server time, with an
 8.53-second maximum around upload rollover. These are source timestamps, not a

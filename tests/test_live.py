@@ -140,3 +140,21 @@ def test_preview_health_reports_observer_failure(settings, monkeypatch, tmp_path
     from camera_control.health import status
     initialize(settings);monkeypatch.setenv('LIVE_PREVIEW_DIR',str(tmp_path/'missing'))
     assert 'live-preview' in {i['id'] for i in status(settings)['issues']}
+
+
+def test_preview_write_cap_is_checked_before_writing(fragments, tmp_path, monkeypatch):
+    from camera_control import live_capture
+    p,data=fragments;root=tmp_path/'ring';root.mkdir();st=p.stat()
+    monkeypatch.setattr(live_capture,'MAX_TOTAL',100)
+    source=Source(p,(st.st_dev,st.st_ino),time.time()-7,root)
+    assert source.read(time.time())==[]
+    assert list(root.iterdir())==[]
+    source.close()
+
+
+def test_rollover_discontinuity_survives_an_empty_window(tmp_path):
+    from camera_control.live_capture import Capture
+    c=Capture({'output':str(tmp_path),'secret_file':'unused','cameras':[dict(id='e330',home='/srv/sftpgo/data/camera-one',username='camera-one',timezone='UTC')]})
+    c.append('e330',[dict(start=100,end=102,init='one')]);c.rows['e330'].clear()
+    c.append('e330',[dict(start=120,end=122,init='two')])
+    assert c.rows['e330'][0]['cc']==1

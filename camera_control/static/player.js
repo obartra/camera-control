@@ -81,6 +81,8 @@ export class ArchivePlayer {
       p.wrap?.classList.remove("has-picture");
     }
     p.video.onerror = null;
+    if (p.frameCallback !== undefined) p.video.cancelVideoFrameCallback?.(p.frameCallback);
+    p.frameCallback = undefined;
     p.hls?.destroy();
     p.hls = null;
     p.run = null;
@@ -277,6 +279,12 @@ export class ArchivePlayer {
     this.release(p, true);
     p.run = run;
     p.video.disableRemotePlayback = Boolean(run.live);
+    if (run.live && p.video.requestVideoFrameCallback) {
+      const started = performance.now();
+      p.frameCallback = p.video.requestVideoFrameCallback(() => {
+        if (p.run === run && p.wrap) p.wrap.dataset.previewStartupMs = String(Math.round(performance.now()-started));
+      });
+    }
     this.applyAudio();
     const fail = () => {
       p.failed = true;
