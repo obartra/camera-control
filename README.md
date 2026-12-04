@@ -20,7 +20,7 @@ Browse recordings on a timeline, play up to twelve cameras in sync, and download
 - **Timeline navigation:** choose a date, jump to a time, zoom, scroll and see gaps in coverage.
 - **Follow latest:** keep playing as recordings arrive. An optional [near-live observer](docs/near-live.md) can play incoming video before the upload finishes.
 - **Clips and snapshots:** export a time range as one MP4, download original recordings, or capture and share a JPEG.
-- **Motion events:** turn camera email alerts into clips with ten seconds before the first alert and sixty seconds after the last.
+- **Motion events:** turn camera email alerts into timeline markers and clips with five seconds before the first alert and sixty seconds after the last.
 - **Phone and desktop:** install on your home screen or use the browser. Expanded viewing fills the window and hides controls while you watch.
 - **Storage and alerts:** view shared storage usage and upload status, with optional ntfy notifications and an external outage monitor.
 

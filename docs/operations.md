@@ -42,7 +42,7 @@ older events are not replayed as a notification backlog. The worker normally
 checks once a minute. A crash between remote acceptance and the local receipt
 can cause a duplicate; ntfy acceptance still does not prove phone delivery.
 
-The notification click URL opens `/#camera=<id>&at=<UTC-seconds>`, starting ten
+The notification click URL opens `/#camera=<id>&at=<UTC-seconds>`, starting five
 seconds before the first alert. No credential is embedded; normal sign-in and
 email allowlisting still apply. A short-lived browser-session bookmark preserves
 the target during Google sign-in. Playback opens paused at the requested time,
@@ -71,3 +71,17 @@ Missing source coverage is retried. Processing delays over 20 minutes appear in 
 ## Saved views across devices
 
 Saved camera groups, focus order, layout and quality belong to the signed-in account. Up to twenty views sync through the server; different users have independent lists. Updates and removals affect one named view, so saving a view does not replace another device's unrelated changes. Reopen Saved views to refresh. Older browser-only views remain available through **Import browser views**; importing does not overwrite existing account names.
+
+## Reviewing motion
+
+The amber timeline flags mark received motion alerts for the focused camera.
+Nearby flags combine into a count at wide zoom levels. The Events button opens
+a dedicated, date-specific list. Choose one event to play just that window, or
+Play events to review complete windows chronologically, skipping quiet gaps.
+Previous/next then navigate event windows; playback pauses at the end. Manual
+seeking, Browse, Follow latest, or changing the camera/date exits event review.
+Waiting or expired recordings remain listed but do not enter the playback queue.
+
+Viewing, new notification links and newly generated exports use five seconds of
+pre-roll, with sixty seconds after the last alert. Existing saved MP4 copies
+are preserved and may retain the former ten-second pre-roll.

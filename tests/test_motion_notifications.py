@@ -22,7 +22,7 @@ def test_motion_retries_then_deduplicates_extensions_and_late_merges(settings):
     with connect(settings) as con:
         assert con.execute('SELECT count(*) FROM motion_notifications').fetchone()[0] == 0
     notify_motion(settings, sender=sender, now=1201)
-    assert len(sent) == 1 and sent[0][1].endswith('/#camera=e330&at=990')
+    assert len(sent) == 1 and sent[0][1].endswith('/#camera=e330&at=995')
     notify_motion(settings, sender=sender, now=1202)
     ingest(settings, 'e330', 'later', 1040, now=1202)
     ingest(settings, 'e330', 'earlier', 970, now=1202)

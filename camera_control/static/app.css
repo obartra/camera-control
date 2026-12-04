@@ -1529,3 +1529,18 @@ body {
 @media (prefers-reduced-motion: reduce) {
  .viewer-expanded .player-controls, .viewer-expanded .tile-label { transition:none; }
 }
+
+/* Motion markers remain keyboard/touch targets above the coverage canvas. */
+#event-markers { position:absolute; inset:0; z-index:2; pointer-events:none; }
+.event-marker { position:absolute; top:15px; width:24px; height:28px; padding:0; transform:translateX(-50%); pointer-events:auto; border:0; border-radius:5px; background:transparent; color:#fbbf24; font:600 11px ui-monospace,monospace; text-shadow:0 1px 3px #000; cursor:pointer; }
+.event-marker:hover, .event-marker:focus-visible { background:#312714; outline:1px solid #fbbf24; }
+#motion-legend { color:#fbbf24; }
+#events-button[aria-pressed="true"] { color:#fbbf24; }
+.events-actions { display:flex; gap:10px; align-items:center; margin:12px 0; }
+#events-context { font-size:12px; color:var(--muted); }
+#event-list .event-row { display:grid; grid-template-columns:1fr auto; gap:6px 10px; padding:12px 0; margin:0; border-bottom:1px solid var(--line); }
+#event-list .event-row > .muted { grid-column:1 / -1; grid-row:2; font-size:11px; }
+#event-list .event-row > a { grid-column:1 / -1; justify-self:start; font-size:11px; }
+.event-help { margin-top:18px; font-size:12px; }
+.event-help summary { color:var(--muted); cursor:pointer; }
+@media (pointer:coarse) { .event-marker { width:32px; height:36px; top:12px; } }

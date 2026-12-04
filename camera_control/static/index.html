@@ -219,10 +219,12 @@
                 ><wa-button id="pan-next">Later on timeline</wa-button
                 ><wa-button id="expand-lanes" aria-pressed="false"
                   >Show individual camera lanes</wa-button
+                ><wa-button id="events-button" aria-pressed="false">Motion events</wa-button
                 ><wa-button id="recordings-button">Recordings</wa-button>
               </div>
             </div>
             <div class="timeline-surface">
+              <div id="event-markers" aria-label="Motion events on timeline"></div>
               <canvas id="timeline" height="64" aria-hidden="true"></canvas
               ><label class="sr-only" for="scrub"
                 >Recording timeline. Arrow keys seek one second; Page Up and
@@ -237,7 +239,7 @@
               /><output id="timeline-tooltip" hidden></output>
             </div>
             <div class="legend"><span id="preview-legend" hidden style="color:#67e8f9">Incoming preview</span>
-              <span>Focused</span
+              <span id="motion-legend" hidden>◆ Motion</span><span>Focused</span
               ><span id="comparison-legend" hidden
                 >Other cameras · coverage density</span
               ><span class="muted">Hatched = no recording</span
@@ -300,15 +302,16 @@
         ><wa-button id="refresh">Refresh recordings</wa-button>
       </div>
       <wa-button id="export-range">Export time range</wa-button>
-      <details class="motion-section"><summary>Motion events</summary>
-        <p id="event-status" class="muted"></p>
-        <p class="muted">10 seconds before the first alert through 60 seconds after the last. Alerts less than 60 seconds apart form one event. Automatic copies expire after seven days or when their shared 1 GB store fills. Download to keep a clip permanently.</p>
-        <wa-button id="motion-refresh">Refresh events</wa-button>
-        <div id="event-list"></div>
-      </details>
       <p class="muted" id="recordings-camera"></p>
       <div id="clip-list" class="clip-list"></div
     ></wa-dialog>
+    <wa-dialog id="events-dialog" class="drawer" label="Motion events">
+      <div class="drawer-intro"><span id="events-context"></span><wa-button id="motion-refresh">Refresh events</wa-button></div>
+      <div class="events-actions"><wa-button id="play-events" class="primary">Play events</wa-button><span class="muted">Skip quiet time</span></div>
+      <p id="event-status" class="muted" role="status"></p>
+      <div id="event-list"></div>
+      <details class="event-help"><summary>Clip timing and storage</summary><p class="muted">5 seconds before the first alert and 60 seconds after the last. Alerts less than 60 seconds apart form one event. Saved copies last up to seven days within the shared 1 GB limit. Older saved copies may include 10 seconds before the alert. Download to keep a copy.</p></details>
+    </wa-dialog>
     <wa-dialog id="export-dialog" label="Export clip">
       <p id="export-camera" class="muted"></p>
       <div class="export-fields">

@@ -12,7 +12,9 @@ import { FollowLatest } from "/assets/follow.js";
 import { initializeClips } from "/assets/clips.js";
 import { ViewerFullscreen } from "/assets/viewport.js";
 import { parseRecordingLink } from "/assets/recording-link.js";
-let pendingLinkedTime = null;
+import { eventWindows, reviewStep, markerGroups } from "/assets/event-review.js";
+let pendingLinkedTime = null, eventResult = null, eventKey = '', eventSequence = 0;
+let eventReview = null, reviewBusy = false, reviewGeneration = 0, markerCache = null;
 const $ = (id) => document.getElementById(id);
 let cameras = [],
   camera = null,
@@ -111,6 +113,7 @@ async function api(path, options = {}) {
   return body;
 }
 function signOutUI() {
+  stopEventReview();
   clipTools.reset();
   captureGeneration++;
   viewerFullscreen.close().catch(() => {});
@@ -121,6 +124,7 @@ function signOutUI() {
   for (const id of [
     "health-dialog",
     "recordings-dialog",
+    "events-dialog",
     "snapshot-dialog",
     "views-dialog",
     "preset-dialog",
@@ -165,7 +169,7 @@ export async function boot({ startAtLatest = true } = {}) {
   refreshTimer = setInterval(async () => {
     try {
       await refreshStatus();
-      if (follower.enabled) await follower.poll();
+      if (follower.enabled) { await follower.poll(); await loadMotionEvents(); }
       else await refreshTimeline();
     } catch {}
   }, 60000);
@@ -259,6 +263,8 @@ function showFailure() {
   );
 }
 async function selectCamera(id, { latest = true, at = null } = {}) {
+  stopEventReview();
+  clearEvents();
   follower.stop();
   camera = cameras.find((c) => c.id === id);
   if (!camera) {
@@ -283,6 +289,8 @@ async function selectCamera(id, { latest = true, at = null } = {}) {
   else await loadDay(at);
 }
 async function loadDay(target = null) {
+  stopEventReview();
+  clearEvents();
   pendingLinkedTime = target;
   const sequence = ++loadSequence;
   clearPlayer();
@@ -377,6 +385,96 @@ function setView(center) {
   draw();
 }
 $("zoom").onchange = () => setView(selection);
+function clearEvents() {
+  eventSequence++; eventResult = null; eventKey = ''; markerCache = null;
+  $("event-markers").replaceChildren();
+  $("motion-legend").hidden = true;
+  setIcon($("events-button"), "Activity", "Motion events");
+}
+async function loadMotionEvents() {
+  if (!camera || !data) return null;
+  const key = `${camera.id}:${$("date").value}`, sequence = ++eventSequence;
+  if (eventKey !== key) { eventResult = null; markerCache = null; }
+  eventKey = key;
+  try {
+    const result = await api(`/api/cameras/${encodeURIComponent(camera.id)}/events?date=${encodeURIComponent($("date").value)}`);
+    if (sequence !== eventSequence || key !== `${camera.id}:${$("date").value}`) return null;
+    eventResult = result;
+    setIcon($("events-button"), "Activity", `Motion events (${result.events.length})`, String(result.events.length));
+    $("motion-legend").hidden = !result.events.length;
+    draw();
+    return result;
+  } catch (error) {
+    if (sequence === eventSequence) {
+      clearEvents();
+      setIcon($("events-button"), "Activity", "Motion events unavailable — retry");
+    }
+    throw error;
+  }
+}
+function renderEventMarkers(width) {
+  const events = eventResult?.events || [];
+  if (markerCache?.events === events && markerCache.start === viewStart && markerCache.end === viewEnd && markerCache.width === width) return;
+  markerCache = {events,start:viewStart,end:viewEnd,width};
+  $("event-markers").replaceChildren();
+  for (const group of markerGroups(events,viewStart,viewEnd,width)) {
+    const button = document.createElement('button'), first = group.events[0];
+    button.className = 'event-marker'; button.type = 'button';
+    button.style.left = `${Math.max(12,Math.min(width-12,group.x))}px`;
+    button.textContent = group.events.length > 1 ? String(group.events.length) : '◆';
+    button.title = button.ariaLabel = group.events.length > 1
+      ? `${group.events.length} motion events near ${formatTime(first.first_at)}. Open events.`
+      : `Motion at ${formatTime(first.first_at)} · ${camera.name}`;
+    button.onclick = () => group.events.length > 1 ? $("events-dialog").open = true : watchMotion(first);
+    $("event-markers").append(button);
+  }
+}
+function stopEventReview() {
+  eventReview = null; reviewBusy = false; reviewGeneration++;
+  $("events-button").setAttribute('aria-pressed','false');
+  $("browse-mode").setAttribute('aria-pressed',String(!follower.enabled));
+  setIcon($("previous"),'SkipBack','Previous recording');
+  setIcon($("next"),'SkipForward','Next recording');
+}
+async function watchMotion(event) {
+  stopEventReview(); follower.stop(); pendingLinkedTime = null;
+  if (eventWindows([event]).length) startEventReview([event]);
+  else {
+    clearPlayer(); pendingLinkedTime = event.start;
+    await openLinkedTime(event.start);
+  }
+}
+function startEventReview(events) {
+  const windows = eventWindows(events);
+  if (!windows.length) { notice('No complete event recordings are available yet.'); return; }
+  stopEventReview(); follower.stop(); pendingLinkedTime = null;
+  eventReview = windows;
+  $("events-button").setAttribute('aria-pressed','true');
+  $("browse-mode").setAttribute('aria-pressed','false');
+  setIcon($("previous"),'SkipBack','Previous event');
+  setIcon($("next"),'SkipForward','Next event');
+  notice(''); setView(windows[0].start);
+  player.seek(windows[0].start,true).catch(showFailure);
+}
+function advanceEventReview(time) {
+  if (reviewBusy || !eventReview) return;
+  const step = reviewStep(eventReview,time), generation = reviewGeneration;
+  if (!step.done && step.jump === null) return;
+  reviewBusy = true;
+  queueMicrotask(async () => {
+    if (generation !== reviewGeneration) return;
+    try {
+      if (step.done) {
+        player.setPlaying(false);
+        await player.seek(Math.max(0,step.time-.05),false);
+        if (generation === reviewGeneration) notice('End of events. Press Play to replay, or choose another date.');
+      } else {
+        setView(step.jump); await player.seek(step.jump,true);
+      }
+    } catch { showFailure(); }
+    finally { if (generation === reviewGeneration) reviewBusy = false; }
+  });
+}
 function pan(direction) {
   if (!data) return;
   const width = viewEnd - viewStart;
@@ -502,6 +600,14 @@ function draw() {
       }
     }
   }
+  if (eventResult) {
+    ctx.fillStyle = '#fbbf2455';
+    for (const event of eventResult.events) {
+      const a = Math.max(0,x(event.start)), b = Math.min(w,x(event.end));
+      if (b>a) ctx.fillRect(a,compact ? 27 : 39,b-a,4);
+    }
+  }
+  renderEventMarkers(w);
   const px = x(selection);
   if (px >= 0 && px <= w) {
     ctx.fillStyle = "#ecfff7";
@@ -557,8 +663,14 @@ function updateSeekControls() {
   const tracking=follower.enabled && (!player.live || player.liveTracking !== false);
   $("forward").disabled=tracking || end===null || selection+10>end;
   $("next").disabled=tracking || !(data?.clips || []).some(c=>c.start>selection+.1);
+  if (eventReview) {
+    const index = reviewStep(eventReview, selection).index ?? eventReview.length-1;
+    $("previous").disabled = index <= 0;
+    $("next").disabled = index >= eventReview.length-1;
+  } else $("previous").disabled = false;
 }
 function selectTime(t, play = player.playing) {
+  stopEventReview();
   pendingLinkedTime = null;
   if (!data) return;
   const bounded=recordingTime(t,availableRanges());
@@ -649,6 +761,7 @@ $("expand-lanes").onclick = () => {
 };
 async function choose(clip, target = clip.start, play = false) {
   if (!clip) return;
+  stopEventReview();
   pendingLinkedTime = null;
   follower.stop();
   notice("");
@@ -709,6 +822,11 @@ $("back").onclick = () => {
 $("forward").onclick = () => { if (!$("forward").disabled) selectTime(selection + 10); };
 $("play").onclick = () => {
   if (!data) return;
+  if (eventReview && !player.playing && selection >= eventReview.at(-1).end-.1) {
+    notice(''); setView(eventReview[0].start);
+    player.seek(eventReview[0].start,true).catch(showFailure);
+    return;
+  }
   player.autoplayBlocked = false;
   if (follower.enabled) {
     follower.wanted = !player.playing;
@@ -731,6 +849,12 @@ $("audio-camera").onchange = (e) => {
   player.applyAudio();
 };
 function adjacent(direction) {
+  if (eventReview) {
+    const index = reviewStep(eventReview,selection).index ?? eventReview.length-1;
+    const target = eventReview[index+direction];
+    if (target) { setView(target.start); player.seek(target.start,true).catch(showFailure); }
+    return;
+  }
   if (!data || (direction > 0 && $("next").disabled)) return;
   const i = data.clips.findIndex((c) => c.id === active?.id),
     clip = data.clips[i + direction];
@@ -907,6 +1031,7 @@ const player = new ArchivePlayer({
   message: (message) => notice(message),
   update: ({ time, playing, waiting, edgeWaiting, atEnd, preparationText }) => {
     if (!data) return;
+    if (eventReview && (playing || atEnd) && !waiting) advanceEventReview(time);
     if (!dragging) selection = time;
     setIcon(
       $("play"),
@@ -926,7 +1051,7 @@ const player = new ArchivePlayer({
       ? follower.hasFootage
         ? `${player.live ? (player.liveTracking === false ? "Replay · " : "Preview · ") : ""}${player.liveEstimated ? "~" : ""}${duration(Math.max(0, Date.now() / 1000 - time))} behind`
         : "Waiting for first upload"
-      : "";
+      : eventReview ? "Events only · quiet time skipped" : "";
     if (follower.enabled && time > viewEnd - 10) setView(time);
     updateSeekControls();
     document.querySelector(".stage").classList.toggle("live-preview", Boolean(player.live));
@@ -1005,10 +1130,12 @@ const follower = new FollowLatest({
   },
 });
 $("browse-mode").onclick = () => {
+  stopEventReview();
   follower.stop();
   player.setPlaying(false);
 };
 $("follow-latest").onclick = async () => {
+  stopEventReview();
   pendingLinkedTime = null;
   if (follower.busy) return;
   notice("");
@@ -1027,7 +1154,13 @@ $("views-button").onclick = async () => {
 $("recordings-button").onclick = () => {
   $("recordings-dialog").open = true;
 };
-const clipTools = initializeClips({ api, getCamera: () => camera, getTime: () => selection, getDate: () => $("date").value, getEnd: () => Math.max(0,...(data?.clips || []).map(c => c.end)), selectTime, formatTime });
+$("events-button").onclick = () => { $("events-dialog").open = true; };
+setIcon($("events-button"), "Activity", "Motion events");
+setIcon($("motion-refresh"), "RefreshCw", "Refresh events");
+const clipTools = initializeClips({ api, getCamera: () => camera, getTime: () => selection, getDate: () => $("date").value, getEnd: () => Math.max(0,...(data?.clips || []).map(c => c.end)), selectTime, formatTime,
+  loadEvents: loadMotionEvents, watchEvent: (event) => watchMotion(event),
+  playEvents: () => startEventReview(eventResult?.events || []),
+});
 let capturedImage = null, captureGeneration = 0;
 $("capture-image").onclick = async () => {
   const pane = player.panes.find((p) => p.cid === camera?.id);
@@ -1133,6 +1266,7 @@ async function loadSyncDay() {
   );
   if (seq !== syncGeneration) return;
   timelines = new Map(ids.map((id, i) => [id, results[i]]));
+  loadMotionEvents().catch(() => {});
   configurePlayer();
 }
 function buildPanes() {
@@ -1191,6 +1325,8 @@ async function toggleCamera(id) {
   else notice("Select up to 12 cameras. Deselect one to add another.");
 }
 async function applySelection(ids) {
+  stopEventReview();
+  clearEvents();
   pendingLinkedTime = null;
   ++focusGeneration;
   const play = player.playing,
@@ -1251,6 +1387,9 @@ function updateLayout() {
 }
 async function focusCamera(id) {
   if (camera?.id === id) return;
+  stopEventReview();
+  pendingLinkedTime = null;
+  clearEvents();
   const next = cameras.find((c) => c.id === id);
   if (!next || !selectedIds.includes(id)) return;
   const version = ++focusGeneration,
@@ -1271,7 +1410,7 @@ async function focusCamera(id) {
     if (version !== focusGeneration) return;
     data = result;
     await loadSyncDay();
-  } else data = timelines.get(id);
+  } else { data = timelines.get(id); loadMotionEvents().catch(() => {}); }
   active = null;
   renderClips();
   setView(player.time);
