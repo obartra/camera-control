@@ -1,48 +1,38 @@
-# Deployment, preview and rollback
+# Deploy Camera Control
 
-## Verified integration constraints
+Camera Control is designed to join an existing encrypted camera-upload service. Inventory the host before changing ports, certificates or routing; preserve camera ingestion independently of the viewer.
 
-The existing host exposes HTTPS directly from SFTPGo (container 8443 → host 443), FTPS (2121 → 21) and passive ports 50000–50009. SFTPGo management is bound to host **127.0.0.1:8080**. There is no verified existing Caddy/Nginx terminator to edit. Use **127.0.0.1:8091** for the new application.
+## Services and access
 
-The existing certificate covers the viewer domain and IP and has a short lifetime, renewed by its existing timer/hook. Neither its renewal path nor the FTPS container should be altered for a preview. Existing cleanup and monitoring also stay active. The paused conversational/hourly monitoring automation remains paused.
+- **Upload service:** a separate non-root FTPS container, camera-specific identities and directory permissions. Keep management bound to loopback.
+- **Viewer:** a non-login `camera-control` user, Gunicorn on loopback, and an HTTPS reverse proxy. Google sign-in admits only the configured email allowlist.
+- **Worker:** the same app identity, indexing and health checks with bounded resources.
+- **Maintenance:** a separate identity/key owns rolling cleanup. The app receives a read-only copy of its report and public TLS certificate, never the maintenance credentials or private certificate key.
+- **Motion receiver:** a separate non-login user with only its own SMTP secret, TLS credentials and a small metadata spool. The worker can read that spool.
 
-This repository contains no deploy-on-push action, automatic provisioning, SSH key, production account, domain configuration or live credentials. The following changes require the owner's production approval.
+Use the systemd units under `deploy/`, or the optional Compose alternative. Python, FFmpeg and their shared libraries are required; a scratch image is not the runtime. Enforce memory/CPU/process limits, a read-only system filesystem, restricted writable data directories, no extra capabilities and regular OS updates. Use dedicated SSH keys and strict host-key checking for maintenance.
 
-## Phase 1: loopback-only preview
+## Configure privately
 
-1. Record the running image digest, container port mappings, service names, cert renewal configuration, current resource usage and upload freshness. Back up configuration privately. Confirm new uploads are arriving.
-2. Create a dedicated `camera-control` system user, `/opt/camera-control` checkout/venv, `/etc/camera-control/app.env` and `cameras.json`, and `/var/lib/camera-control`. Protect config with 0600 and the data directory with 0700. Build/install the pinned dependencies without disturbing the FTP stack. The systemd units use `StateDirectory` and a restrictive umask.
-3. Create or supply a **read-only** B2 key limited to the camera bucket and `camera/` prefix. Use `B2_ACCESS_KEY_ID` and `B2_SECRET_ACCESS_KEY` only in the private runtime environment. Do not reuse a broad photo key or the camera's FTP password. Production camera registry should include only real configured cameras and a verified timezone. Do not blindly copy the example `entry` camera.
-4. For a private SSH preview, set `APP_ORIGIN=http://127.0.0.1:8091`. Bind web to loopback. Use the `camera-control user viewer` command with the environment loaded privately to set a strong separate viewer password. It prompts; never put the password on a command line or in shell history. Do not use the demo generator for production.
-5. If health integration is desired, arrange an atomic **read-only copy** of the existing retention report and public certificate under `/run/camera-control/`, readable by this user. The original report is root-only; granting directory-wide access to `/etc/camera-archive` would expose secrets and is inappropriate. Give the app no certificate private key. Missing copies are visible as unconnected checks, not false healthy status. Prefer a tightly scoped copy service/timer after its source paths have been verified.
-6. Install the supplied web and worker units. Start them independently; neither unit depends on, restarts, or recreates the upload container. Start the worker **without `--notify`** until alert migration is approved. A local tunnel `ssh -L 8091:127.0.0.1:8091 <existing-approved-server>` provides private access. If local 8091 is occupied choose a different local port and match APP_ORIGIN for that preview.
-7. Verify real filename/timezone interpretation and sampled MP4 metadata. Viewing or downloading actual home footage is a separate explicit owner choice. Verify playback/seek in desktop browsers and actual iPhone Safari, resource headroom, and uninterrupted new FTP arrivals. Observe representative indexing load. Do not claim zero impact merely because the app is read-only: network and CPU use still compete.
+1. Install pinned runtime dependencies into an isolated environment under `/opt/camera-control`.
+2. Put `.env.example` values in a root-owned private environment file, outside Git. Set `APP_ORIGIN` to your HTTPS origin and load it into the web/worker units.
+3. Create a camera-only B2 read key and set its endpoint, bucket and credentials. Configure each real camera's prefix and timezone in a private registry. Do not deploy the example second camera as if it existed.
+4. Configure the Google web client's exact callback as `APP_ORIGIN + /auth/google/callback`. Store its secret and email allowlist only on the server.
+5. Keep the web listener on `127.0.0.1:8091`; proxy the original Host header over HTTPS. Public IP access should redirect to the authenticated domain rather than expose an alternative viewer.
+6. Preserve FTPS, passive ports, and the existing certificate-renewal path. Validate renewal hooks for each certificate consumer.
+7. Start the viewer and worker. Verify authentication, anonymous rejection, file metadata, bounded playback, and a newly completed real camera upload. Do not confuse a running process with successful ingestion.
+8. Enable [storage and notifications](operations.md) with an explicit notification handoff; avoid two senders reporting the same failure.
 
-Use either systemd or the optional Docker Compose alternative, not both. The Docker example binds only loopback and shares only its own data plus read-only copies/config. For Docker, override DATA_DIR to `/data` in the private environment. There is no dependency on the FTP Compose project.
+Never run the demo generator against production. All server addresses, accounts, credentials and notification destinations are operator-supplied values, not repository defaults.
 
-## Phase 2: tested alerts
+## Updating and rollback
 
-Configure the phone notification subscription and independent heartbeat destination after approval. The test alert is successful only when the notification service accepts it **and the owner confirms receiving it**. Enable `worker --notify` only when ready to avoid duplicate alerts from two monitors. Plan the existing monitor handoff separately; retain the legacy retention and certificate timers. A healthy heartbeat alone does not verify an external monitor's alert route—test missed check-ins and recovery explicitly without disrupting the camera service.
+Back up changed application/configuration files privately and record the working service settings. Install the candidate package, restart only the affected app services, and verify health, authentication and subsequent uploads. Restore the prior files/package if validation fails. Keep FTP collection, existing recording objects and the camera/router configuration independent from an app release.
 
-## Phase 3: public website proposal
+Database migrations must be additive or come with a tested reverse plan. Don't replace a data directory to resolve a deployment problem. The website can be rolled back without deleting cloud footage.
 
-Do not attempt to place an HTTP reverse proxy on existing port 443: SFTPGo already owns it. Two approaches need an explicit reviewed cutover:
+## Verification boundaries
 
-- Keep the private preview until a dedicated HTTPS endpoint/IP is approved; this may introduce new cost.
-- Plan a maintenance-window HTTPS routing change on the existing IP. Capture SFTPGo configuration, preserve FTPS/TLS/passive ports and certificate renewal, move only its HTTPS endpoint to a loopback alternate port, then put a verified reverse proxy on 443. Recreating a container can briefly interrupt FTP even if only one port mapping changes. Do not call this zero downtime. Prefer an authenticated fallback hostname over assuming SFTPGo works under an arbitrary path prefix.
+The supplied tests use generated footage. Deployment-specific checks should confirm cold startup, seek/transition latency, CPU/memory, mobile Safari/PWA behavior, notification receipt, and certificate renewal. Twelve-camera support is not a promise that twelve original-resolution feeds fit every VPS or phone.
 
-Before execution, prepare exact configuration based on current SFTPGo documentation, backups and rollback commands; verify that the same certificate can be safely reloaded by both services. Set the app's `APP_ORIGIN` to the public HTTPS origin so secure session cookies and strict origin checks are enabled. Forward the original Host header. The app deliberately does not trust arbitrary forwarded headers. Account for shared proxy IP in login rate limits; add a verified trusted-proxy setup only if needed. Do not expose the management interface.
-
-## Rollback
-
-For phase 1, stop only the new application units, close the preview tunnel and leave the upload container and existing cleanup untouched. Archive its own SQLite database/config privately for troubleshooting. No B2 objects have been changed by this app.
-
-For public cutover, restore the captured listener/port configuration and certificate hooks in the agreed maintenance window. The precise rollback commands depend on the confirmed running deployment, so this repository does not invent a 30-second guarantee. Reconfirm trusted FTPS and actual completed uploads after any routing/container change.
-
-There is **no retention handoff** in v1. The shared 100 GB pool remains under the tested legacy cleanup. Archival compression is disabled. Optional low-bandwidth playback derivatives are local and disposable; see the compression evaluation. Install FFmpeg and benchmark both modes before public cutover.
-
-## Private connection parameters
-
-The server address is an operator-supplied static IP, not a value committed to source. Use `deploy/connection.env.example` as a template outside Git and `scripts/preview-tunnel.sh` for a verified-key SSH tunnel. SSH uses an existing key, strict known-host checking, no agent forwarding and no password on the command line. The app authenticates the viewer separately with a salted password hash and revocable secure cookies over HTTPS. Camera FTP credentials are never application login parameters.
-
-If the public hostname already resolves to the same static IP, switching the website requires changing HTTPS routing, not repointing DNS. Verify the existing DNS result before proposing a DNS edit. Binding a new server to port 80 would interfere with the existing standalone certificate renewal; the cutover must preserve or deliberately migrate that challenge path, then verify renewal and rollback.
+GitHub verification does not deploy the application automatically. The independent monitor runs separately from deployment and uses only its restricted liveness credential.

@@ -6,6 +6,7 @@ from html import escape
 import json
 import time
 import os
+import hmac
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -14,7 +15,7 @@ from werkzeug.exceptions import HTTPException
 from . import auth, google_login
 from .config import Settings
 from .db import initialize, connect
-from .health import status, send, state_set
+from .health import status, send, state_set, state_get
 from .media import day_bounds, timeline
 from .playback import Playback, PlaybackError
 from . import events
@@ -57,6 +58,23 @@ def create_app(settings=None, store=None):
     app.extensions["playback"] = playback
     exports = Exports(settings, playback)
     app.extensions["exports"] = exports
+
+    @app.get("/monitor/health")
+    def external_health():
+        # A separate credential can inspect liveness only, never archive data.
+        supplied = request.headers.get("Authorization", "")
+        if not settings.monitor_token or not hmac.compare_digest(supplied, "Bearer " + settings.monitor_token):
+            return jsonify(error="not_found"), 404
+        now = time.time()
+        state_set(settings, "external_monitor_seen", now)
+        snapshot = state_get(settings, "infrastructure") or {}
+        return jsonify(ok=True, background_ok=now-900 < snapshot.get("checked_at", 0) <= now+30)
+
+    @app.get("/api/health/subscription")
+    def notification_subscription():
+        if not settings.ntfy_url:
+            return jsonify(error="notifications_not_configured"), 409
+        return jsonify(url=settings.ntfy_url)
 
     @app.before_request
     def guard():

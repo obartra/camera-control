@@ -1,0 +1,39 @@
+# Storage and notifications
+
+## Shared rolling storage
+
+Run `scripts/maintenance/retention.py` as a separate maintenance identity with a key limited to the camera bucket and `camera/` prefix. The viewer remains read-only. The script defaults to a dry run; `--apply` is required for mutation. Supply an operator-owned JSON configuration with `bucket`, `prefix`, `endpoint`, `region`, `limit_bytes` and `target_bytes`. Optional `unfinished_max_age_seconds` defaults to 86400 and is constrained to one through seven days.
+
+Every two minutes, the deployed timer inventories all file versions and uploaded multipart parts. Above 100,000,000,000 bytes it removes the oldest uploaded file groups until the snapshot reaches 95,000,000,000 bytes. It removes all versions of an expired filename, preventing an old version from resurfacing. The pool is shared across cameras; there are no per-camera reservations.
+
+Unfinished uploads older than 24 hours are cancelled. Recent uploads are preserved. Listing and completion can race, so a disappeared multipart upload is treated as completed/cancelled, while other storage errors fail the run. The next run inventories again. Reports are written atomically only after successful work; a failed cleanup leaves an older timestamp that health checks flag.
+
+This is a soft capacity target, not a billing ceiling. Incoming uploads and listing snapshots can briefly exceed it. Local playback/export caches occupy separately bounded server disk. Event metadata does not pin original recordings. Download important clips before their sources age out.
+
+Tests cover pagination, global ordering, multiple versions, namespace rejection, dry runs, deletion failure, partial-upload accounting and stale-versus-active upload handling.
+
+## Phone alerts
+
+Set private `NTFY_URL`, start `camera-control worker --notify`, and retire the old notification sender after the handoff so there is one owner. The receiver is unrelated: camera email alerts come in; ntfy service-health alerts go out.
+
+In **Health & storage → Set up phone alerts**, obtain the private server/topic. Subscribe in the ntfy phone app, allow notifications, then use **Send a test notification**. Only a human confirmation on the phone establishes end-to-end delivery. Treat the topic as a secret; anyone with an unprotected ntfy topic can read or publish to it. Do not send images, credentials, addresses or other sensitive material in alert bodies.
+
+Failure and recovery transitions are deduplicated. Failed deliveries are retried by subsequent worker cycles. Check upload freshness per camera, indexing, cleanup age/capacity, server disk, FTP listener, certificate expiry, receiver heartbeat and the independent checker. Upload silence does not prove that the camera itself is offline.
+
+## Independent outage checks
+
+The optional `Independent archive monitor` GitHub workflow runs approximately every ten minutes on the default branch. Configure repository Actions secrets:
+
+- `CAMERA_MONITOR_URL`: the HTTPS origin followed by `/monitor/health`.
+- `CAMERA_MONITOR_TOKEN`: a random 256-bit URL-safe secret matching server `MONITOR_TOKEN`.
+- `CAMERA_NTFY_URL`: the private notification destination.
+
+This separate bearer credential exposes only web/background liveness. It cannot authenticate to the archive API, read recordings, or access camera settings. The workflow never runs on pull requests, does not print private responses, retries a failed probe, and sends a notification on failure or recovery. Its cache stores only the previous healthy/unhealthy boolean; cache eviction can cause a repeat alert. Pin action versions and review changes to this workflow before merging.
+
+Run the workflow manually with `send_test=true` and confirm receipt. Simulate transitions in tests instead of stopping a production service. GitHub schedules can be delayed or disabled after repository inactivity; this is best-effort monitoring rather than an uptime SLA. Each authenticated check registers its arrival. The on-server monitor warns if none arrives for 30 minutes. GitHub/ntfy/network failures can still affect delivery.
+
+## Camera email alerts
+
+Use the isolated `camera_control.mail_receiver` service with its own non-login user and private environment. It requires implicit TLS, one exact sender/recipient identity and a 48-character random password. Text-only emails, bounded sizes/rates/connections, no relay, no outbound connections, and no access to viewer/storage credentials are intentional restrictions.
+
+Configure the camera for text-only motion alerts, ideally at 30-second intervals. Test delivery, then verify a real alert's timestamp and grouping before setting `motion_source=email`. A test email is recorded as a transport test and never creates an event. Camera push notifications alone do not reach this service. Receiver liveness is monitored separately from motion: an empty apartment need not generate alerts.

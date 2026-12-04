@@ -21,6 +21,7 @@ class Settings:
     limit_bytes: int = 100_000_000_000
     ntfy_url: str = ""
     heartbeat_url: str = ""
+    monitor_token: str = field(default="", repr=False)
     certificate_path: str = ""
     ftp_host: str = ""
     ftp_port: int = 21
@@ -82,6 +83,8 @@ class Settings:
             raise ValueError("Invalid resource limits")
         if self.auth_mode not in {"password", "google"}:
             raise ValueError("AUTH_MODE must be password or google")
+        if self.monitor_token and not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", self.monitor_token):
+            raise ValueError("MONITOR_TOKEN requires at least 256 bits of random URL-safe text")
         if self.auth_mode == "google" and (
             not self.google_client_id
             or not self.google_client_secret
@@ -135,6 +138,7 @@ class Settings:
             retention_report=os.environ.get("RETENTION_REPORT", ""),
             ntfy_url=os.environ.get("NTFY_URL", ""),
             heartbeat_url=os.environ.get("HEARTBEAT_URL", ""),
+            monitor_token=os.environ.get("MONITOR_TOKEN", ""),
             certificate_path=os.environ.get("CERTIFICATE_PATH", ""),
             ftp_host=os.environ.get("FTP_HOST", ""),
             ftp_port=int(os.environ.get("FTP_PORT", "21")),

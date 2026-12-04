@@ -49,6 +49,9 @@ def state_set(settings, key, value):
 def status(settings, now=None, infrastructure=False):
     now = now or time.time()
     issues, cameras = [], []
+    external = state_get(settings, "external_monitor_seen")
+    if settings.monitor_token and (not external or not now-1800 < external <= now+30):
+        issues.append({"id": "external-monitor", "message": "Independent outage checks have not reported in the last 30 minutes"})
     if any(c.get('motion_source') == 'email' for c in settings.cameras):
         try:
             spool=Path(os.environ['MOTION_SPOOL'])
@@ -139,7 +142,11 @@ def status(settings, now=None, infrastructure=False):
                 raise ValueError("Wrong retention report")
             checked = datetime.fromisoformat(report["checked_at"]).timestamp()
             storage.update(
-                all_version_bytes=report["bytes_after_snapshot"], measured_at=checked
+                all_version_bytes=report["bytes_after_snapshot"], measured_at=checked,
+                unfinished_bytes=report.get("unfinished_bytes"),
+                unfinished_uploads=report.get("unfinished_uploads"),
+                completed_version_bytes=report.get("completed_version_bytes"),
+                stale_uploads_aborted=report.get("stale_uploads_aborted", 0),
             )
             if now - checked > 600:
                 issues.append(
@@ -218,7 +225,8 @@ def status(settings, now=None, infrastructure=False):
             "configured": bool(settings.ntfy_url),
             "last_accepted": state_get(settings, "notification_accepted"),
             "phone_confirmed": False,
-            "heartbeat_configured": bool(settings.heartbeat_url),
+            "heartbeat_configured": bool(settings.heartbeat_url or settings.monitor_token),
+            "external_last_seen": external,
         },
     }
 
@@ -237,6 +245,8 @@ def notify_changes(settings, report, sender=send):
             # Never notify recovery for an initial healthy state.
             message = current[key] if active else f"Recovered: {key}"
             notified = sender(settings.ntfy_url, f"Camera archive: {message}")
+            if notified:
+                state_set(settings, "notification_accepted", now)
         with connect(settings) as con:
             con.execute(
                 """INSERT INTO alerts VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET

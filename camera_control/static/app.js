@@ -175,7 +175,9 @@ async function refreshStatus() {
   $("storage-summary").title = `${known ? "Shared camera storage" : "Indexed estimate"}: ${bytes(used)} of ${bytes(s.limit_bytes)}${staleStorage ? " · measurement is stale" : ""}. Open storage details.`;
   $("storage-summary").setAttribute("aria-label", $("storage-summary").title);
   $("storage-detail").textContent = known
-    ? "All stored versions · shared across cameras"
+    ? s.unfinished_bytes != null
+      ? `All cameras and versions · ${bytes(s.unfinished_bytes)} in ${s.unfinished_uploads} unfinished upload(s) included · cleanup above 100 GB to 95 GB`
+      : "All stored versions · shared across cameras"
     : report.demo
       ? "Sample data · production pool is shared"
       : "Indexed current files only. Total storage not verified.";
@@ -756,6 +758,7 @@ $("health-button").onclick = async () => {
       "A successful test confirms acceptance by the notification service. Confirm delivery on your phone.";
     $("monitoring-details").append(hint);
     $("test-alert").disabled = !report.notifications.configured;
+    $("subscribe-alerts").hidden = !report.notifications.configured;
     $("alert-result").textContent = "";
     $("health-dialog").open = true;
   } catch {
@@ -764,6 +767,14 @@ $("health-button").onclick = async () => {
 };
 $("close-health").onclick = () => ($("health-dialog").open = false);
 $("storage-summary").onclick = () => $("health-button").click();
+$("subscribe-alerts").onclick = async () => {
+  try {
+    const result = await api('/api/health/subscription');
+    const url = new URL(result.url);
+    const text = `ntfy server: ${url.origin}\nTopic: ${url.pathname.slice(1)}\nKeep this topic private. In ntfy, subscribe to it and enable notifications. Then send a test here.`;
+    $("alert-result").textContent = text;
+  } catch { $("alert-result").textContent = 'Could not load subscription details.'; }
+};
 $("test-alert").onclick = async () => {
   $("test-alert").disabled = true;
   try {
