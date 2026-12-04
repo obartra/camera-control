@@ -49,6 +49,11 @@ def test_event_source_is_private_and_disconnected_by_default(settings, archive):
     )
     result = client.get(url, base_url=settings.origin).json
     assert result["source"] == "none" and result["events"] == []
+    from camera_control.health import state_set
+    state_set(settings, 'motion_mail_e330', {'kind':'test','received_at':123})
+    assert client.get(url, base_url=settings.origin).json['source'] == 'none'
+    state_set(settings, 'motion_email_seen_e330', 123)
+    assert client.get(url, base_url=settings.origin).json['source'] == 'email'
     assert (
         client.post("/api/exports", base_url=settings.origin, json={}).status_code
         == 403
@@ -101,3 +106,4 @@ def test_isolated_mail_spool_is_consumed_once_without_editing_it(
         assert con.execute("SELECT COUNT(*) FROM motion_signals").fetchone()[0] == 1
     assert path.exists()
     assert state_get(settings, "motion_mail_e330")["kind"] == "motion"
+    assert state_get(settings, "motion_email_seen_e330") == stamp

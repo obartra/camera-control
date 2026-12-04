@@ -356,7 +356,7 @@ def create_app(settings=None, store=None):
             item['saved_clip']=saved
         received=state_get(settings,'motion_mail_'+cid)
         return jsonify(events=items,
-                       source='email' if received else camera.get("motion_source", "none"),
+                       source='email' if state_get(settings, 'motion_email_seen_'+cid) else camera.get("motion_source", "none"),
                        last_received=received,
                        pre_roll=events.PRE_ROLL, quiet_window=events.QUIET_WINDOW)
 

@@ -30,6 +30,7 @@ def drain_spool(settings):
                 raise ValueError("unknown_camera")
             if item["kind"] == "motion":
                 ingest(settings, cid, item["id"], item["at"])
+                state_set(settings, "motion_email_seen_" + cid, item["received_at"])
             elif item["kind"] != "test":
                 raise ValueError("invalid_signal_kind")
             state_set(
