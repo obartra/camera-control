@@ -88,7 +88,7 @@ class Source:
         if self.origin > start:
             self.file.close()
             raise ValueError("camera_clock_reversed")
-        self.token = hashlib.sha256(f'{identity}:{start}'.encode()).hexdigest()[:24]
+        self.token = hashlib.sha256(f'{identity}:{start}:{self.origin}'.encode()).hexdigest()[:24]
         self.position, self.duration = 0, 0
         self.init, self.tracks, self.clocks = b'', None, {}
         self.pending = None

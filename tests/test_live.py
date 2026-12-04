@@ -202,3 +202,13 @@ def test_one_hls_reader_consumes_both_recordings(fragments, tmp_path):
     pts=[float(p['pts_time']) for p in json.loads(result.stdout)['packets']]
     assert len(pts)==240
     assert pts[-1]-pts[0]>13
+
+
+def test_restart_with_new_clock_origin_cannot_overwrite_published_segment(fragments,tmp_path):
+    p,_=fragments;root=tmp_path/'ring';root.mkdir();st=p.stat();start=time.time()-8
+    one=Source(p,(st.st_dev,st.st_ino),start,root,'camera-one',start-100)
+    before=one.read(time.time());one.close()
+    two=Source(p,(st.st_dev,st.st_ino),start,root,'camera-one',start)
+    after=two.read(time.time());two.close()
+    assert before[0]['init']==after[0]['init']
+    assert before[0]['name']!=after[0]['name']
