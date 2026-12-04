@@ -1,12 +1,16 @@
 ## Current preview verification
 
 Near-live preview is deployed; see [measured results and limits](near-live.md).
-The complete local Python 3.12/3.13 matrix passes 123 tests, the player suite
-passes 26 tests, and all four GitHub checks passed before PR #3 was merged.
+GitHub CI passes 127 Python tests on 3.12/3.13 and 26 JavaScript tests.
+The full local matrix passed 125 cases; the two subsequent regressions passed
+on both versions. All four checks passed before PR #4 was merged.
 Browser checks used generated footage and verified two synchronized previews,
 pause/resume, file rollover, held frames during an interruption and automatic
 catch-up. Real camera checks stayed on the server and emitted metadata only.
-Older sections below record earlier archive implementation measurements.
+A production continuous reader consumed 330 seconds of media over 333 seconds
+across two uploads, without early EOF or HLS/publisher errors. It was stopped
+deliberately. This verifies demux continuity; separate fragment checks cover
+decoding. Older sections below record earlier archive implementation measurements.
 
 # Verification record
 

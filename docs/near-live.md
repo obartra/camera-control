@@ -23,6 +23,9 @@ The MP4 adapter preserves encoded video/audio samples. It supplies missing decod
 clocks and converts absolute fragment offsets to relative offsets for HLS. There
 is no FFmpeg/transcoding work in this preview path. Only complete validated
 fragments are published atomically; partial fragments wait for more bytes.
+Compatible recordings share one initialization header and a continuous decode
+clock, with camera time gaps preserved. Segment URLs also include their clock
+origin so an observer restart cannot change the contents of an existing URL.
 
 The shared local preview pool has a 256 MB target, a roughly 40-second playable
 window and up to 60 seconds of file grace. The active manifest pool targets half
@@ -70,7 +73,9 @@ home footage into the repository. Verify more than one upload rollover and
 unchanged archive uploads before enabling the UI. Physical iPhone/native HLS and
 twelve simultaneous real feeds need separate device/load verification.
 
-Initial verification: 123 Python tests on 3.12 and 3.13, plus 26 JavaScript tests.
+Current verification: 127 Python tests pass in GitHub CI on 3.12 and 3.13,
+plus 26 JavaScript tests. The full local matrix passed 125 cases; the two
+subsequent boundary/URL regression cases also passed on both versions.
 A five-minute real-buffer probe crossed two uploads with no decode errors; the
 median newest-fragment timestamp was 0.27 seconds behind server time, with an
 8.53-second maximum around upload rollover. These are source timestamps, not a
@@ -89,3 +94,16 @@ plus one fragment fetched on the server in 20–46 ms. Archive indexing advanced
 all health checks passed, and the uploader container was never restarted.
 The preview used about 35 MB of RAM and 23 MB of local disk in the single-camera
 sample. Anonymous access and the health-only monitor token were rejected.
+
+The continuous-clock browser check kept two generated feeds playing for over
+seven minutes at about six seconds behind. This validates client continuity,
+not physical camera-to-phone latency. For independent FFmpeg HLS diagnostics,
+set `-max_reload 1000`: the server distribution defaults to three playlist
+retries, which can end a test during a normal camera upload pause. An early EOF
+with that default is not evidence that the browser or media clock failed.
+
+The corrected production continuous-reader check ran for 333 seconds, consumed
+330 seconds of media across two incoming recordings, and was stopped deliberately.
+It reported no HLS or manifest-publisher errors and did not end early. This was
+a demux/stream-copy continuity test; separate fragment tests verified decoding.
+The uploader remained running with zero restarts and application health was clear.
