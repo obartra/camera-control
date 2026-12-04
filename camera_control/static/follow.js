@@ -32,11 +32,12 @@ export class FollowLatest {
     this.version++;
     this.changed();
     clearInterval(this.timer);
-    this.timer = setInterval(() => this.poll(), 10000);
+    this.timer = setInterval(() => this.poll(), 2000);
     await this.poll();
   }
   stop() {
     this.enabled = this.wanted = false;
+    if (this.player.live) this.player.reset({ hold: true });
     this.player.follow = this.player.edgeWaiting = false;
     this.version++;
     clearInterval(this.timer);
@@ -51,6 +52,25 @@ export class FollowLatest {
         `/api/follow?cameras=${this.cameraIds().map(encodeURIComponent).join(",")}`,
       );
       if (!this.enabled || version !== this.version) return;
+      if (snapshot.live && this.player.quality === 'original' &&
+          (snapshot.live.age < 15 || this.player.live)) {
+        this.hasFootage = true;
+        await this.metadata(snapshot, snapshot.live.target);
+        if (!this.enabled || version !== this.version) return;
+        const play = this.wanted && this.canPlay() && !this.player.autoplayBlocked;
+        this.player.follow = true;
+        this.player.updateLive(snapshot.live, play, { jump: !this.initialized });
+        this.initialized = true;
+        this.revision = snapshot.revision;
+        this.changed();
+        return;
+      }
+      if (this.player.live) {
+        // Hold the final valid frame while the observer reconnects. Archive
+        // fallback is available by selecting a date or Low bandwidth quality.
+        this.message('Live preview is reconnecting. The archive is still available.');
+        return;
+      }
       this.hasFootage = snapshot.end !== null;
       if (snapshot.end === null) {
         this.player.reset();

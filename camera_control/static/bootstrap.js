@@ -7,9 +7,10 @@ async function openViewer() {
     css.rel = "stylesheet";
     css.href = "/assets/components.css";
     document.head.append(css);
-    // Native HLS on Safari needs no HLS.js download.
+    // Prefer HLS.js when media extensions exist. Some browsers advertise native
+    // HLS without reliably playing every stream; HLS.js also exposes UTC timing.
     if (
-      !document
+      globalThis.MediaSource || globalThis.ManagedMediaSource || !document
         .createElement("video")
         .canPlayType("application/vnd.apple.mpegurl")
     )

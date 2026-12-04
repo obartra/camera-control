@@ -1,0 +1,12 @@
+{
+  "output": "/var/lib/camera-live",
+  "secret_file": "/etc/camera-archive/server-secrets.json",
+  "cameras": [
+    {
+      "id": "example",
+      "username": "camera-example",
+      "home": "/srv/sftpgo/data/camera-example",
+      "timezone": "America/New_York"
+    }
+  ]
+}

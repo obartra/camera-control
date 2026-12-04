@@ -1,0 +1,80 @@
+# Preview arriving video
+
+The optional Linux/SFTPGo observer reads complete two-second fragments from the
+upload service's existing temporary disk buffer. The viewer can play those bytes
+before a four-minute file finishes uploading. No camera, router, FTPS, object
+storage or retention setting needs to change. The archive remains the source for
+date browsing, downloads and saved event clips.
+
+This is an implementation-specific adapter, not a general SFTPGo API guarantee.
+It is designed for disk-backed SFTPGo pipes and Reolink fragmented H.264/AAC MP4.
+An uploader upgrade, in-memory pipes, an unfamiliar MP4 structure or concurrent
+uploads on one camera account may make preview unavailable. They do not stop
+uploads. Each configured camera requires a unique account and local home.
+
+The collector opens the uploader's already-open temporary file **read-only**, with
+an independent file offset. It never writes, renames, locks, pauses or restarts
+that process. SFTPGo's loopback management API is read only by this adapter and
+supplies the active upload filename for camera/time attribution. The existing
+admin credential stays in a root-only file; the viewer receives neither it nor
+access to `/proc`.
+
+The MP4 adapter preserves encoded video/audio samples. It supplies missing decode
+clocks and converts absolute fragment offsets to relative offsets for HLS. There
+is no FFmpeg/transcoding work in this preview path. Only complete validated
+fragments are published atomically; partial fragments wait for more bytes.
+
+The shared local preview pool has a 256 MB target, a roughly 40-second playable
+window and up to 60 seconds of file grace. The active manifest pool targets half
+that byte budget so retired fragments can finish in-flight requests. Twelve
+high-bitrate cameras may therefore have a shorter window. A 512 MB free-disk
+reserve stops preview writes before they endanger uploads. Per-fragment reads
+are capped at 8 MB; the service is capped at 128 MB RAM and 20% CPU. Preview is
+transient: download the archived recording once its upload completes.
+
+## Deployment
+
+Review `config/live-capture.example.json` and `deploy/camera-live.service` against
+the installed uploader. The service assumes its process is called `sftpgo`, runs
+as UID 1000, and stores disk pipes under the configured camera homes. It needs
+Linux process-file access; do not grant these privileges to the web application.
+The example credentials file is the existing integration's root-only JSON with
+an `admin_password` key for its `archive-admin` account. No new public listener,
+FTP identity or storage permission is added.
+
+Create `/var/lib/camera-live` as root:camera-control, mode 0750. Save the private
+configuration as `/etc/camera-control/live-capture.json`, root-only. Install and
+start the isolated unit only after verifying the adapter with a staged buffer.
+Set `LIVE_PREVIEW_DIR=/var/lib/camera-live` in the viewer environment. Its account
+must have read-only access to the ring. An empty value disables the feature.
+Rollback: unset this variable and stop the observer; archive ingestion continues.
+
+Follow latest uses the continuous preview when all selected cameras have recent
+fragments and Original quality is selected. Otherwise startup uses the completed
+archive. It preserves one updating playlist across file boundaries, retries
+connection failures, holds the last frame during interruptions, and catches up
+when buffering has accumulated. Pause stays paused. Browsing dates uses the
+archive. Low-bandwidth 480p remains an archive derivative and has archive delay.
+
+HLS.js maps every segment's program date-time to the shared camera clock. Older
+native HLS without that API uses the seekable edge and marks its delay as
+approximate. Camera clock error also affects the displayed estimate; a physical
+clock-in-frame test is needed for an exact end-to-end delay measurement.
+
+## Validation and limits
+
+Synthetic tests check sample preservation, decoding, partial writes, malformed
+offsets, path/camera isolation, authentication, stale data and reconnect clocks.
+Real-buffer probes must remain on the server, emit metadata only, and never copy
+home footage into the repository. Verify more than one upload rollover and
+unchanged archive uploads before enabling the UI. Physical iPhone/native HLS and
+twelve simultaneous real feeds need separate device/load verification.
+
+Initial verification: 121 Python tests on 3.12 and 3.13, plus 25 JavaScript tests.
+A five-minute real-buffer probe crossed two uploads with no decode errors; the
+median newest-fragment timestamp was 0.27 seconds behind server time, with an
+8.53-second maximum around upload rollover. These are source timestamps, not a
+physical end-to-end measurement. The test browser rendered two synchronized
+synthetic feeds around five seconds behind across repeated file rollovers;
+shared pause/resume was checked. Production/device measurements are tracked
+separately from these initial adapter checks.

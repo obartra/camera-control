@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-const source = await readFile(
+let source = await readFile(
   new URL("../camera_control/static/player.js", import.meta.url),
   "utf8",
 );
+source = source.replace('/assets/live-player.js', new URL('../camera_control/static/live-player.js', import.meta.url).href);
 const { mediaTime, runAt } = await import(
   `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
 );
@@ -496,4 +497,39 @@ test('end of archive holds the last frame and never synchronizes into the empty 
   assert.equal(panes[0].still.hidden,false);
   player.reset();
   assert.equal(panes[0].still.hidden,true);
+});
+
+const liveModule = await import('../camera_control/static/live-player.js');
+test('live clock mapping follows program date time across upload discontinuities', () => {
+  const parts=[{programDateTime:100000,start:30,duration:2},{programDateTime:104000,start:32,duration:2}];
+  assert.equal(liveModule.livePosition(parts,101),31);
+  assert.equal(liveModule.livePosition(parts,103),null);
+  assert.equal(liveModule.livePosition(parts,105),33);
+});
+test('live snapshots extend one playlist without reattaching and respect pause', () => {
+  const {player}=fixture();
+  let attached=0;player.attach=()=>attached++;
+  player.ids=['e330'];player.panes.forEach((p,i)=>p.cid=i?null:'e330');
+  const snap={epoch:'one',target:100,end:104,cameras:{e330:{url:'/live.m3u8'}}};
+  player.updateLive(snap,true);assert.equal(attached,1);
+  player.time=101;
+  player.updateLive({...snap,target:102,end:106},true);
+  assert.equal(attached,1);assert.equal(player.time,101);
+  player.updateLive({...snap,target:140,end:144},true);
+  assert.equal(player.time,140);
+  player.updateLive({...snap,target:150,end:154},false);
+  assert.equal(player.time,140);assert.equal(player.playing,false);
+  player.reset();clearInterval(player.timer);
+});
+test('live feed stalls hold position and a new edge lets playback recover', () => {
+  const {player}=fixture();player.ids=['e330'];player.panes.forEach((p,i)=>p.cid=i?null:'e330');
+  player.attach=()=>{};player.updateLive({epoch:'one',target:100,end:104,cameras:{e330:{url:'/live.m3u8'}}},true);
+  const pane=player.panes[0];pane.hls={latestLevelDetails:{fragments:[{programDateTime:100000,start:0,duration:4}]},destroy(){}};
+  pane.video.currentTime=0;pane.video.readyState=2;
+  liveModule.tickLive(player,0);assert.equal(player.waiting,true);
+  liveModule.tickLive(player,.1);assert.equal(player.time,100);
+  pane.video.readyState=4;
+  liveModule.tickLive(player,0);assert.equal(player.waiting,false);
+  liveModule.tickLive(player,.1);assert.ok(player.time>100);
+  player.reset();clearInterval(player.timer);
 });

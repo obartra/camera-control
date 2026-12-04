@@ -1,0 +1,41 @@
+[Unit]
+Description=Read-only preview of arriving camera uploads
+After=network.target docker.service
+
+[Service]
+Type=simple
+User=root
+Group=camera-control
+ExecStart=/opt/camera-control/.venv/bin/python -m camera_control.live_capture /etc/camera-control/live-capture.json
+Restart=on-failure
+RestartSec=5
+UMask=0027
+CPUQuota=20%
+MemoryMax=128M
+TasksMax=8
+Nice=10
+OOMScoreAdjust=500
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+SystemCallFilter=@system-service
+SystemCallFilter=~ptrace process_vm_readv process_vm_writev
+ReadWritePaths=/var/lib/camera-live
+InaccessiblePaths=/root /home /etc/ssh /etc/camera-motion /var/lib/camera-control /opt/camera-archive/state
+InaccessiblePaths=/etc/camera-control/app.env /etc/camera-archive/storage.env
+
+[Install]
+WantedBy=multi-user.target

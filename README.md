@@ -19,7 +19,7 @@ Camera Control turns camera uploads into a private, installable web app. Browse 
 
 ## A calmer way to review recordings
 
-- **Follow latest.** Open directly at the newest completed footage. When the archive catches up, playback resumes automatically; while waiting, the last frame stays visible.
+- **Follow latest.** With the optional [near-live observer](docs/near-live.md), watch arriving fragments before the upload finishes. Otherwise follow completed footage. Playback resumes automatically after interruptions; while waiting, the last frame stays visible.
 - **One timeline, up to twelve views.** Shared play/pause, volume, speed and time, with automatic grids, stacked and focus layouts. Save camera selections as account-synced presets.
 - **Move through time.** Pick a date, jump to a time, zoom and pan the timeline, or skip ten seconds. Recording gaps stay visible instead of disappearing into a seamless-looking fiction.
 - **Keep a moment.** Download originals, stitch a time range into an MP4, or capture a JPEG and use your phone's share sheet.
