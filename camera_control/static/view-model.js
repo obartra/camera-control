@@ -50,3 +50,15 @@ export function normalizeTime(value) {
     return null;
   return `${match[1].padStart(2, "0")}:${match[2]}:${match[3] || "00"}`;
 }
+
+// Clamp navigation to actual coverage, including holes and the final frame.
+export function recordingTime(target, ranges, now=Date.now()/1000) {
+  let best=null, distance=Infinity;
+  for (const r of ranges) {
+    const end=Math.min(r.end-.05, now);
+    if (end<r.start) continue;
+    const value=Math.max(r.start,Math.min(target,end));
+    if(best===null || (target===Infinity ? value>best : Math.abs(value-target)<distance)) {best=value;distance=Math.abs(value-target);}
+  }
+  return best;
+}

@@ -6,6 +6,7 @@ import {
   coverageBands,
   gridColumns,
   normalizeTime,
+  recordingTime,
 } from "/assets/view-model.js";
 import { FollowLatest } from "/assets/follow.js";
 import { initializeClips } from "/assets/clips.js";
@@ -433,6 +434,15 @@ function draw() {
     ctx.lineTo(px, height);
     ctx.stroke();
   }
+  const previewLane = (id,y,h) => {
+    const range=player.live?.cameras[id];
+    if(!range) return;
+    for(const part of range.ranges || [range]) {
+      const a=Math.max(0,x(part.start)),b=Math.min(w,x(part.end));
+      if(b>a) {ctx.fillStyle="#67e8f9";ctx.fillRect(a,y,Math.max(2,b-a),h);}
+    }
+  };
+  $("preview-legend").hidden=!player.live;
   if (expanded) {
     selectedIds.forEach((id, i) => {
       const d = timelines.get(id);
@@ -443,6 +453,7 @@ function draw() {
         id === camera.id ? "#34d399" : "#60a5fa",
         d?.gaps || [],
       );
+      previewLane(id,22+i*18,14);
       ctx.fillStyle = "#e7f3ff";
       ctx.font = "9px system-ui";
       ctx.textAlign = "left";
@@ -450,6 +461,7 @@ function draw() {
     });
   } else {
     lane(data.clips, compact ? 18 : 22, compact ? 11 : 21, "#34d399", data.gaps);
+    previewLane(camera.id,compact ? 18 : 22,compact ? 11 : 21);
     const others = selectedIds.filter((id) => id !== camera.id);
     if (others.length) {
       lane([], compact ? 32 : 47, compact ? 6 : 13, "#60a5fa");
@@ -492,6 +504,7 @@ function draw() {
   $("timeline-position").textContent =
     `${formatTime(viewStart, false)} – ${formatTime(viewEnd, false)}`;
   $("selected-time").textContent = formatTime(selection);
+  $("scrub").max=String(Math.max(viewStart,Math.min(viewEnd,recordingTime(Infinity,availableRanges()) ?? viewStart)));
   $("scrub").setAttribute("aria-valuetext", formatTime(selection));
   for (const row of $("cameras").children) {
     const present = timelines
@@ -524,12 +537,38 @@ $("timeline").addEventListener(
   },
   { passive: false },
 );
+function availableRanges() {
+  const archive = selectedIds.flatMap(id=>timelines.get(id)?.clips || []);
+  return [...archive, ...(player.live?.ranges || Object.values(player.live?.cameras || {}).flatMap(c=>c.ranges || [c]))];
+}
+function updateSeekControls() {
+  const ranges=availableRanges(), end=recordingTime(Infinity,ranges);
+  const tracking=follower.enabled && (!player.live || player.liveTracking !== false);
+  $("forward").disabled=tracking || end===null || selection+10>end;
+  $("next").disabled=tracking || !(data?.clips || []).some(c=>c.start>selection+.1);
+}
 function selectTime(t, play = player.playing) {
   if (!data) return;
-  follower.stop();
-  selection = Math.max(data.start, Math.min(t, data.end, Date.now() / 1000));
+  const bounded=recordingTime(t,availableRanges());
+  if(bounded===null) return;
+  const live=player.live;
+  const start=live && Math.max(...Object.values(live.cameras).map(c=>c.start));
+  if(live && bounded>=start && bounded<live.end) {
+    selection=Math.min(bounded,live.target);
+    player.time=selection;
+    player.liveTracking=selection>=live.target-.5;
+    player.liveSeekPending=true;
+    player.liveSeekForce=true;
+    player.playing=play;
+    follower.wanted=play;
+    player.emit();
+  } else {
+    follower.stop();
+    selection=bounded;
+    player.seek(selection, play);
+  }
   notice("");
-  player.seek(selection, play);
+  updateSeekControls();
 }
 $("scrub").oninput = (e) => {
   selection = Number(e.target.value);
@@ -550,10 +589,10 @@ function pointer(e, seek = false) {
 }
 $("timeline").onpointerdown = (e) => {
   if (!data) return;
-  follower.stop();
   dragging = true;
   resumeAfterDrag = player.playing;
   e.currentTarget.setPointerCapture(e.pointerId);
+  if(follower.enabled) follower.wanted=false;
   player.setPlaying(false);
   pointer(e);
 };
@@ -571,7 +610,7 @@ $("timeline").onpointermove = (e) => {
       )
       .map((id) => cameras.find((c) => c.id === id).name);
     $("timeline-tooltip").textContent =
-      `${formatTime(t)}\n${names.length ? names.join(", ") : "No recording"}`;
+      `${formatTime(t)}\n${player.live?.cameras[camera.id]?.start <= t && t < player.live.cameras[camera.id].end ? "Incoming preview · not archived yet" : names.length ? names.join(", ") : "No recording"}`;
     $("timeline-tooltip").hidden = false;
     $("timeline-tooltip").style.left =
       `${Math.max(0, Math.min(r.width - 220, e.clientX - r.left))}px`;
@@ -584,7 +623,10 @@ $("timeline").onpointerup = (e) => {
   }
 };
 $("timeline").onpointercancel = () => {
-  if (dragging) player.setPlaying(resumeAfterDrag);
+  if (dragging) {
+    if(follower.enabled) follower.wanted=resumeAfterDrag;
+    player.setPlaying(resumeAfterDrag);
+  }
   dragging = false;
 };
 $("timeline").onpointerleave = () => ($("timeline-tooltip").hidden = true);
@@ -651,7 +693,7 @@ $("speed").onchange = (e) => player.setSpeed(Number(e.target.value));
 $("back").onclick = () => {
   if (data) selectTime(Math.max(data.start, selection - 10));
 };
-$("forward").onclick = () => selectTime(selection + 10);
+$("forward").onclick = () => { if (!$("forward").disabled) selectTime(selection + 10); };
 $("play").onclick = () => {
   if (!data) return;
   player.autoplayBlocked = false;
@@ -676,7 +718,7 @@ $("audio-camera").onchange = (e) => {
   player.applyAudio();
 };
 function adjacent(direction) {
-  if (!data) return;
+  if (!data || (direction > 0 && $("next").disabled)) return;
   const i = data.clips.findIndex((c) => c.id === active?.id),
     clip = data.clips[i + direction];
   if (clip) {
@@ -842,11 +884,14 @@ const player = new ArchivePlayer({
       notice("");
     $("playback-hint").textContent = follower.enabled
       ? follower.hasFootage
-        ? `${player.live ? "Preview · " : ""}${player.liveEstimated ? "~" : ""}${duration(Math.max(0, Date.now() / 1000 - time))} behind`
+        ? `${player.live ? (player.liveTracking === false ? "Replay · " : "Preview · ") : ""}${player.liveEstimated ? "~" : ""}${duration(Math.max(0, Date.now() / 1000 - time))} behind`
         : "Waiting for first upload"
       : "";
     if (follower.enabled && time > viewEnd - 10) setView(time);
-    const atEdge = edgeWaiting;
+    updateSeekControls();
+    document.querySelector(".stage").classList.toggle("live-preview", Boolean(player.live));
+    const atEdge = edgeWaiting || Boolean(player.live && waiting &&
+      performance.now()-(player.liveStallSince ?? performance.now())>1500);
     $("stage-status").hidden = !atEdge && !atEnd;
     $("stage-status").classList.toggle("is-checking", atEdge && playing);
     $("stage-status").textContent = atEnd
@@ -854,14 +899,14 @@ const player = new ArchivePlayer({
       : playing ? "Waiting for next upload · resumes automatically"
         : "Latest available frame · paused";
     document.querySelector(".stage").classList.toggle("waiting-edge", atEdge);
-    $("preparation").hidden = !waiting || edgeWaiting;
+    $("preparation").hidden = Boolean(player.live) || !waiting || edgeWaiting;
     for (const p of player.panes)
       p.overlay.setAttribute("aria-hidden", String(atEdge));
     $("playback-state").textContent =
       atEnd ? "End of recordings" : edgeWaiting && playing
         ? "Waiting for next upload"
         : waiting
-          ? preparationText || "Buffering…"
+          ? (player.live ? "Waiting for camera…" : preparationText || "Buffering…")
           : playing
             ? "Playing"
             : "Paused";
@@ -1323,14 +1368,12 @@ $("layouts").addEventListener("click", (event) => {
   setLayout(button.dataset.layout);
 });
 const viewerFullscreen = new ViewerFullscreen($("app"), (active) => {
-  setIcon($("fullscreen"), active ? "Minimize" : "Maximize", active ? "Exit expanded viewer" : "Expand viewer");
+  setIcon($("fullscreen"), active ? "ChevronLeft" : "Maximize", active ? "Back to timeline" : "Expand viewer");
   $("fullscreen").setAttribute("aria-pressed", String(active));
   $("app").classList.remove("rail-open");
   requestAnimationFrame(updateLayout);
 });
-$("fullscreen").onclick = () => viewerFullscreen.toggle().catch(() => {
-  notice("Use your browser’s fullscreen control to return to the page.");
-});
+$("fullscreen").onclick = () => viewerFullscreen.toggle();
 document.addEventListener("visibilitychange", () => {
   // Avoid silently skipping time while background tabs throttle timers/decoders.
   if (document.hidden) player.setPlaying(false);
@@ -1376,7 +1419,7 @@ document.addEventListener("keydown", (event) => {
       if (!player.playing) $("play").click();
     },
     arrowleft: () => selectTime(selection - 10),
-    arrowright: () => selectTime(selection + 10),
+    arrowright: () => $("forward").click(),
     "[": () => adjacent(-1),
     "]": () => adjacent(1),
     f: () => $("fullscreen").click(),

@@ -458,25 +458,14 @@ test("each player has a distinct tab identity and sends it for preparation", asy
 });
 
 const { ViewerFullscreen } = await import('../camera_control/static/viewport.js');
-test('expanded viewer works without fullscreen API, closes on Escape, and falls back on rejection', async () => {
-  const classes = new Set(), listeners = {};
-  const element = {classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key)}};
-  const doc = {addEventListener:(name,fn)=>listeners[name]=fn};
-  const viewer = new ViewerFullscreen(element,()=>{},doc);
-  await viewer.toggle();
-  assert.ok(classes.has('window-fullscreen'));
-  listeners.keydown({key:'Escape'});
-  assert.equal(viewer.active,false);
-  element.requestFullscreen=async()=>{throw Error('unsupported')};
-  await viewer.toggle();
-  assert.ok(viewer.active && viewer.fallback);
-  await viewer.close();
-  element.requestFullscreen=async()=>{doc.fullscreenElement=element};
-  doc.exitFullscreen=async()=>{doc.fullscreenElement=null};
-  await viewer.toggle();
-  assert.ok(viewer.active && !viewer.fallback);
-  await viewer.toggle();
-  assert.equal(viewer.active,false);
+test('immersive viewer never requests native fullscreen and exits with Escape or toggle', async () => {
+  const classes=new Set(), listeners={};let nativeCalls=0;
+  const element={classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key)},requestFullscreen:()=>{nativeCalls++;return new Promise(()=>{});}};
+  const viewer=new ViewerFullscreen(element,()=>{},{addEventListener:(name,fn)=>listeners[name]=fn});
+  await viewer.toggle();assert.ok(viewer.active && classes.has('window-fullscreen'));
+  assert.equal(nativeCalls,0);
+  listeners.keydown({key:'Escape'});assert.equal(viewer.active,false);
+  await viewer.toggle();await viewer.toggle();assert.equal(viewer.active,false);
 });
 test('end of archive holds the last frame and never synchronizes into the empty interval', () => {
   const {player,panes}=fixture();
@@ -521,24 +510,69 @@ test('live snapshots extend one playlist without reattaching and respect pause',
   assert.equal(player.time,140);assert.equal(player.playing,false);
   player.reset();clearInterval(player.timer);
 });
-test('live feed stalls hold position and a new edge lets playback recover', () => {
+function liveFixture() {
   const {player}=fixture();player.ids=['e330'];player.panes.forEach((p,i)=>p.cid=i?null:'e330');
-  player.attach=()=>{};player.updateLive({epoch:'one',target:100,end:104,cameras:{e330:{url:'/live.m3u8'}}},true);
-  const pane=player.panes[0];pane.hls={latestLevelDetails:{fragments:[{programDateTime:100000,start:0,duration:4}]},destroy(){}};
-  pane.video.currentTime=0;pane.video.readyState=2;
-  liveModule.tickLive(player,0);assert.equal(player.waiting,true);
-  liveModule.tickLive(player,.1);assert.equal(player.time,100);
-  pane.video.readyState=4;
-  liveModule.tickLive(player,0);assert.equal(player.waiting,false);
-  liveModule.tickLive(player,.1);assert.ok(player.time>100);
-  player.reset();clearInterval(player.timer);
+  player.attach=()=>{};
+  player.updateLive({epoch:'one',target:100,end:110,cameras:{e330:{start:90,end:110,url:'/live.m3u8'}}},true);
+  const pane=player.panes[0];
+  pane.hls={latestLevelDetails:{fragments:[{programDateTime:90000,start:0,duration:20}]},destroy(){}};
+  pane.video.currentTime=10;player.liveSeekPending=false;player.waiting=false;
+  return {player,pane};
+}
+test('live media drives the clock without repeated corrective seeks', () => {
+  const {player,pane}=liveFixture();let seeks=0,position=10;
+  Object.defineProperty(pane.video,'currentTime',{get:()=>position,set:v=>{seeks++;position=v;}});
+  for(let i=0;i<100;i++){position+=.1;liveModule.tickLive(player);}
+  assert.equal(seeks,0);assert.ok(player.time>109.8);
 });
-test('live preview crosses a real gap instead of waiting forever for absent frames', () => {
-  const {player}=fixture();player.ids=['e330'];player.panes.forEach((p,i)=>p.cid=i?null:'e330');
-  player.attach=()=>{};player.updateLive({epoch:'one',target:103,end:110,cameras:{e330:{url:'/live.m3u8'}}},true);
-  const pane=player.panes[0];pane.hls={latestLevelDetails:{fragments:[{programDateTime:100000,start:0,duration:2},{programDateTime:104000,start:2,duration:6}]},destroy(){}};
-  pane.video.currentTime=2;
-  liveModule.tickLive(player,0);
-  assert.equal(player.time,104);assert.equal(player.waiting,false);
-  player.reset();clearInterval(player.timer);
+test('brief buffer dips do not pause media or flicker the waiting indicator', () => {
+  const {player,pane}=liveFixture();pane.video.paused=false;
+  pane.video.readyState=2;liveModule.tickLive(player);
+  assert.equal(player.waiting,false);assert.equal(pane.video.paused,false);
+  player.liveStallSince=performance.now()-1600;liveModule.tickLive(player);
+  assert.equal(player.waiting,true);
+  pane.video.readyState=4;liveModule.tickLive(player);
+  player.liveReadySince=performance.now()-400;liveModule.tickLive(player);
+  assert.equal(player.waiting,false);
+});
+test('catch-up is one seek after target media is buffered, preserving manual replay and pause', () => {
+  const {player,pane}=liveFixture();
+  pane.hls.latestLevelDetails.fragments[0].duration=80;
+  const snapshot={epoch:'one',target:140,end:147,cameras:{e330:{start:100,end:147,url:'/live.m3u8'}}};
+  pane.video.buffered={length:1,start:()=>0,end:()=>30};
+  player.updateLive(snapshot,true);liveModule.tickLive(player);
+  assert.equal(player.liveSeekPending,true);assert.equal(pane.video.currentTime,10);
+  pane.video.buffered.end=()=>70;liveModule.tickLive(player);
+  assert.equal(player.liveSeekPending,false);assert.equal(pane.video.currentTime,50);
+  player.liveTracking=false;player.time=120;
+  player.updateLive({...snapshot,target:155,end:162},true);assert.equal(player.time,120);
+  player.updateLive({...snapshot,target:160,end:167},false);assert.equal(player.time,120);
+});
+test('a gap seeks the next buffered frame after a sustained wait', () => {
+  const {player,pane}=liveFixture();player.time=103;
+  pane.hls.latestLevelDetails.fragments=[{programDateTime:100000,start:0,duration:2},{programDateTime:104000,start:4,duration:6}];
+  pane.video.currentTime=3;pane.video.readyState=2;
+  liveModule.tickLive(player);player.liveStallSince=performance.now()-1600;liveModule.tickLive(player);
+  assert.equal(player.time,104);assert.equal(player.liveSeekPending,true);
+  pane.video.readyState=4;liveModule.tickLive(player);
+  assert.equal(pane.video.currentTime,4);assert.equal(player.liveSeekPending,false);
+});
+const {recordingTime}=await import('../camera_control/static/view-model.js');
+test('navigation clamps to real coverage, gaps, newest frame and wall time', () => {
+  const ranges=[{start:100,end:110},{start:120,end:130}];
+  assert.equal(recordingTime(200,ranges,1000),129.95);
+  assert.equal(recordingTime(Infinity,ranges,1000),129.95);
+  assert.equal(recordingTime(115,ranges,1000),120);
+  assert.equal(recordingTime(1,ranges,1000),100);
+  assert.equal(recordingTime(130,ranges,125),125);
+  assert.equal(recordingTime(200,[],1000),null);
+});
+
+test('explicit preview rewind can load evicted browser-buffer data without resuming', () => {
+  const {player,pane}=liveFixture();player.playing=false;player.time=94;
+  player.liveSeekPending=player.liveSeekForce=true;
+  pane.video.buffered={length:1,start:()=>8,end:()=>20};
+  liveModule.tickLive(player);
+  assert.equal(pane.video.currentTime,4);assert.equal(pane.video.paused,true);
+  assert.equal(player.liveSeekPending,false);
 });
