@@ -1,35 +1,38 @@
 <p align="center">
-  <img src="camera_control/static/aperture-192.png" width="96" height="96" alt="Camera Control mint aperture logo">
+  <img src="camera_control/static/aperture-192.png" width="80" height="80" alt="Camera Control">
 </p>
 
 <h1 align="center">Camera Control</h1>
-<p align="center"><strong>Your cameras. One timeline.</strong><br>Follow the latest recording, rewind the day, and keep the moments that matter.</p>
+<p align="center">A self-hosted web player for your camera recordings.</p>
 <p align="center">
-  <a href="#try-it-locally">Try the demo</a> ·
-  <a href="docs/deployment.md">Self-host</a> ·
-  <a href="docs/operations.md">Storage & alerts</a> ·
-  <a href="docs/architecture.md">How it works</a>
+  <a href="https://obartra.github.io/camera-control/">Try the demo</a> ·
+  <a href="#run-locally">Run locally</a> ·
+  <a href="docs/deployment.md">Deployment guide</a>
 </p>
 
-Camera Control turns camera uploads into a private, installable web app. Browse a day without juggling filenames, watch up to twelve cameras on the same clock, and export a single clip across recording boundaries. Your existing FTP service keeps collecting footage independently of the viewer.
+Browse recordings on a timeline, play up to twelve cameras in sync, and download clips across file boundaries. Camera Control reads footage from Backblaze B2 and works alongside an existing FTP upload service.
 
-![Camera Control viewer with generated demonstration footage](docs/images/viewer.png)
+[![Camera Control player showing generated sample footage](docs/images/viewer.png)](https://obartra.github.io/camera-control/)
 
-*Screenshots use generated demonstration footage. No home recordings or production credentials are included in this repository.*
+## Features
 
-## A calmer way to review recordings
+- **Synchronized playback:** one set of controls for all selected cameras, with grid, split, stacked and focus layouts. Save views across devices.
+- **Timeline navigation:** choose a date, jump to a time, zoom, scroll and see gaps in coverage.
+- **Follow latest:** keep playing as recordings arrive. An optional [near-live observer](docs/near-live.md) can play incoming video before the upload finishes.
+- **Clips and snapshots:** export a time range as one MP4, download original recordings, or capture and share a JPEG.
+- **Motion events:** turn camera email alerts into clips with ten seconds before the first alert and sixty seconds after the last.
+- **Phone and desktop:** install on your home screen or use the browser. Expanded viewing fills the window and hides controls while you watch.
+- **Storage and alerts:** view shared storage usage and upload status, with optional ntfy notifications and an external outage monitor.
 
-- **Follow latest.** With the optional [near-live observer](docs/near-live.md), watch arriving fragments before the upload finishes. Otherwise follow completed footage. Playback resumes automatically after interruptions; while waiting, the last frame stays visible.
-- **One timeline, up to twelve views.** Shared play/pause, volume, speed and time, with automatic grids, stacked and focus layouts. Save camera selections as account-synced presets.
-- **Move through time.** Pick a date, jump to a time, zoom and pan the timeline, or skip ten seconds. Recording gaps stay visible instead of disappearing into a seamless-looking fiction.
-- **Keep a moment.** Download originals, stitch a time range into an MP4, or capture a JPEG and use your phone's share sheet.
-- **Find motion.** Connect authenticated, text-only camera email alerts. Events include ten seconds before the first alert and sixty seconds after the last; nearby alerts merge into one window. Completed events can be prepared automatically as downloadable MP4s.
-- **Make yourself at home.** Compact desktop, portrait and landscape layouts; home-screen installation; an expanded-view fallback when native fullscreen is unavailable.
-- **Know what is working.** Shared storage usage, per-camera upload freshness, receiver health, ntfy alerts, and an independent outage check.
+## Try the demo
 
-## Try it locally
+**[Open the browser demo →](https://obartra.github.io/camera-control/)**
 
-Requires **Python 3.12+** and **FFmpeg**. The demo needs no camera, cloud account or credentials.
+No account or setup required. Try the timeline, camera layouts, playback controls and snapshots with generated sample footage. Saved views stay in your browser. The demo has no live cameras, server-side clip exports or real alerts.
+
+## Run locally
+
+Requires **Python 3.12+** and **FFmpeg**.
 
 ```sh
 git clone https://github.com/obartra/camera-control.git
@@ -42,45 +45,42 @@ python scripts/generate_demo.py
 camera-control serve
 ```
 
-Open the local address printed by the server. Sign in with **`demo` / `demo-camera-viewer`**. Those credentials exist only after you explicitly generate demo data; production never creates a default account.
-
-For a twelve-camera demo, generate a fresh directory:
+Open the address printed by the server and sign in with **`demo` / `demo-camera-viewer`**. The generator creates this local account and two sample cameras. For twelve cameras, use a fresh directory:
 
 ```sh
 python scripts/generate_demo.py --directory var-twelve --cameras 12
 DATA_DIR=var-twelve CAMERAS_FILE=var-twelve/cameras.json camera-control serve
 ```
 
-## Bring your own archive
+## Connect your cameras
 
 ```text
-Camera ── encrypted FTP ──► upload service ──► camera-only B2 storage
-                                                       │
-                                           read-only archive index
-                                                       │
-Phone / browser ◄── HTTPS + Google sign-in ── Camera Control
+Camera → FTPS upload service → Backblaze B2 → Camera Control → Browser
 ```
 
-Use a separate upload identity for each camera and a **read-only** storage key for the viewer. Keep the server IP, storage keys, Google client secret and allowed email addresses in private server configuration. The public repository contains examples only.
+Configure each camera's storage prefix and timezone, give the viewer a read-only B2 key, and serve it over HTTPS. Google sign-in restricts access to an email allowlist. Credentials and deployment settings belong in private server configuration.
 
-Start with the [deployment guide](docs/deployment.md), [configuration example](.env.example), and [camera registry example](config/cameras.example.json). The [phone installation guide](docs/install-and-sign-in.md) covers home-screen installation and Google sign-in.
+Uploads run independently of the viewer. A separate retention process removes the oldest recordings across cameras when the shared storage target is exceeded. The supplied setup uses a 100 GB target and cleans down to 95 GB; this is a rolling target, not a hard billing cap.
 
-## Private by design, bounded by default
+Start with the [deployment guide](docs/deployment.md), [environment variables](.env.example) and [camera registry example](config/cameras.example.json).
 
-Google sign-in uses an explicit email allowlist. Archive APIs, video and exports require authentication; footage and credentials are never cached by the service worker. Processing is serialized and resource-limited. The application cannot overwrite or delete cloud recordings; a separate, narrowly scoped maintenance process owns rolling retention.
+| Guide | Covers |
+| --- | --- |
+| [Phone setup and sign-in](docs/install-and-sign-in.md) | Home-screen installation and Google OAuth |
+| [Storage and alerts](docs/operations.md) | Rolling retention, motion email, ntfy and monitoring |
+| [Near-live preview](docs/near-live.md) | Supported upload adapter, buffering and latency |
+| [Security](docs/security.md) | Authentication and service isolation |
+| [Architecture](docs/architecture.md) | Indexing, playback and exports |
 
-The default camera pool rolls from **100 GB down to 95 GB**, including completed versions and uploaded parts. Stale partial uploads expire after 24 hours. Notifications report changes, not a stream of healthy status messages. See [storage, notification delivery and operational limits](docs/operations.md).
+## Playback requirements
 
-## Honest limits
+Without the near-live observer, playback waits for completed uploads. The observer currently supports disk-buffered SFTPGo uploads of Reolink fragmented H.264/AAC MP4. It does not connect directly to cameras.
 
-- “Latest” means **completed uploads**, not a direct camera stream or playback of a growing upload.
-- Twelve views are supported; twelve high-resolution feeds on a small VPS still need workload-specific testing.
-- The 480p playback option is an on-demand conversion, not automatic adaptive bitrate or compression of the cloud archive.
-- Motion events need a tested alert source. Automatic copies have a separate seven-day / 1 GB local limit and a 30-minute per-event limit; download important moments for permanent retention.
-- Phone installation, sharing and fullscreen behavior depend on the browser. Offline launch shows a connection notice, not offline recordings.
-- Notification acceptance is not proof of phone delivery. External GitHub checks are best-effort, and the app warns when they stop checking in.
+The 480p option converts archive footage on demand; it is not adaptive streaming. Twelve-camera playback depends on server capacity, connection speed and the viewing device. Installation on a phone still requires a network connection for recordings.
 
-## Develop and contribute
+## Development
+
+With the Python environment above and **Node.js 22**:
 
 ```sh
 npm ci --ignore-scripts
@@ -89,4 +89,4 @@ npm test
 pytest -q
 ```
 
-Keep fixtures synthetic and configuration generic. Never commit footage, private storage inventories, notification topics, IP addresses or credentials. Start with [architecture](docs/architecture.md), [verification notes](docs/verification.md), and the [performance audit](docs/performance.md). Improvements to playback reliability, accessibility, and recovery are especially welcome.
+See the [verification notes](docs/verification.md), [performance audit](docs/performance.md) and [static demo build](docs/demo.md). Use generated footage for tests and screenshots, and keep private recordings and credentials out of commits.

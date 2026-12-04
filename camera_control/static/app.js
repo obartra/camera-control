@@ -136,7 +136,7 @@ $("logout").onclick = async () => {
     notice("Could not sign out. Please try again.");
   }
 };
-export async function boot() {
+export async function boot({ startAtLatest = true } = {}) {
   const me = await api("/api/auth/me");
   $("login").hidden = true;
   $("app").hidden = false;
@@ -153,7 +153,7 @@ export async function boot() {
   catch { presets = []; notice("Saved views are temporarily unavailable."); }
   $("import-presets").hidden = !legacyPresets.length;
   await refreshStatus();
-  await selectCamera(cameras[0]?.id);
+  await selectCamera(cameras[0]?.id, { latest: startAtLatest });
   renderPresets();
   clearInterval(refreshTimer);
   refreshTimer = setInterval(async () => {
@@ -252,7 +252,7 @@ function showFailure() {
     "Could not load recordings. Check the connection and try selecting the date again.",
   );
 }
-async function selectCamera(id) {
+async function selectCamera(id, { latest = true } = {}) {
   follower.stop();
   camera = cameras.find((c) => c.id === id);
   if (!camera) {
@@ -272,7 +272,8 @@ async function selectCamera(id) {
   timelines = new Map();
   notice("");
   $("coverage").textContent = "Finding latest recordings…";
-  await follower.start();
+  if (latest) await follower.start();
+  else await loadDay();
 }
 async function loadDay() {
   const sequence = ++loadSequence;
