@@ -1489,3 +1489,24 @@ body {
 .motion-section summary { cursor:pointer; font-weight:600; }
 .event-row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:8px 0; }
 #export-download { margin-top:12px; }
+
+/* App-owned immersive layout; browser chrome may remain on mobile Safari. */
+#app.viewer-expanded { display:flex; flex-direction:column; width:100%; height:100dvh; }
+.viewer-expanded > .topbar, .viewer-expanded .timeline-dock,
+.viewer-expanded .camera-sidebar, .viewer-expanded #previous, .viewer-expanded #next,
+.viewer-expanded .play-options > :not(#fullscreen), .viewer-expanded #playback-state { display:none !important; }
+.viewer-expanded .workspace { flex:1; min-height:0; height:100%; }
+.viewer-expanded .recording-area { grid-template-rows:minmax(0,1fr) 48px; }
+.viewer-expanded .player-controls { display:flex; flex-wrap:nowrap; padding:2px 8px; gap:8px; }
+.viewer-expanded .play-options { display:flex; margin-left:auto; border:0; }
+.viewer-expanded .clock-status { display:flex; flex-direction:column; gap:1px; padding:0; }
+.viewer-expanded .clock-status .follow-delay { display:block; }
+.viewer-expanded .transport { display:flex; }
+.viewer-expanded #fullscreen { display:inline-flex; }
+/* Do not flash a dimmed image while the next live fragment arrives. */
+.live-preview .has-picture video, .live-preview .has-picture .held-frame { filter:none; }
+.live-preview .has-picture .placeholder, .live-preview .frame-note { display:none; }
+.viewer-expanded:has(#demo:not([hidden])) .stage::after {
+ content:"DEMO · Generated footage"; position:absolute; top:6px; right:8px;
+ padding:3px 6px; color:#e6c788; background:#17140de6; font-size:10px; pointer-events:none;
+}

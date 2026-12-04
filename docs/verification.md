@@ -1,3 +1,15 @@
+## Immersive viewer and live buffering follow-up
+
+128 Python tests pass on local Python 3.12 and 3.13; 30 JavaScript tests pass.
+Bundled assets reproduce without changes. Generated-footage browser checks at
+desktop, 390×844 portrait and 844×390 landscape verified app-owned expansion,
+exit, shared pause, bounded forward, paused rewind after buffer eviction, and
+normal-brightness held frames during an upload interruption. Playback recovered
+without refreshing when uploads resumed. Cyan incoming coverage is separate from
+green archived recordings. These are browser-size checks, not physical iPhone
+Safari verification. Current preview reserve is seven seconds; earlier four-second
+measurements below describe the previous build.
+
 ## Current preview verification
 
 Near-live preview is deployed; see [measured results and limits](near-live.md).

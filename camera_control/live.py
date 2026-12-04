@@ -45,13 +45,29 @@ class Live:
             rows = data['cameras'].get(cid, {}).get('segments', [])
             if not rows:
                 continue
-            cameras[cid] = dict(start=rows[0]['start'], end=rows[-1]['end'],
+            ranges = []
+            for row in rows:
+                if ranges and row['start'] <= ranges[-1]['end'] + .01:
+                    ranges[-1]['end'] = max(ranges[-1]['end'], row['end'])
+                else:
+                    ranges.append(dict(start=row['start'], end=row['end']))
+            cameras[cid] = dict(start=rows[0]['start'], end=rows[-1]['end'], ranges=ranges,
                 url=f'/api/live/{cid}/{data["epoch"]}.m3u8')
         if len(cameras) != len(ids):
             return None
-        edge = min(c['end'] for c in cameras.values())
-        return dict(epoch=data['epoch'], cameras=cameras, end=edge,
-                    target=edge - 4, age=max(0, time.time() - edge))
+        common = next(iter(cameras.values()))['ranges']
+        for camera in list(cameras.values())[1:]:
+            common = [dict(start=max(a['start'], b['start']), end=min(a['end'], b['end']))
+                      for a in common for b in camera['ranges']
+                      if max(a['start'], b['start']) < min(a['end'], b['end'])]
+        if not common:
+            return None
+        edge = common[-1]['end']
+        desired = edge - 7
+        earlier = [r for r in common if r['start'] <= desired]
+        target = min(desired, earlier[-1]['end'] - .05) if earlier else common[0]['start']
+        return dict(epoch=data['epoch'], cameras=cameras, ranges=common, end=edge,
+                    target=target, age=max(0, time.time() - edge))
 
     def manifest(self, cid, epoch):
         data = self.read()
@@ -65,7 +81,7 @@ class Live:
                  f'#EXT-X-TARGETDURATION:{math.ceil(max(r["duration"] for r in rows))}',
                  f'#EXT-X-MEDIA-SEQUENCE:{camera["sequence"]}',
                  f'#EXT-X-DISCONTINUITY-SEQUENCE:{rows[0].get("cc", camera.get("discontinuities", 0))}',
-                 '#EXT-X-START:TIME-OFFSET=-4,PRECISE=YES']
+                 '#EXT-X-START:TIME-OFFSET=-7,PRECISE=YES']
         previous = None
         previous_cc = None
         for row in rows:

@@ -89,7 +89,7 @@ def make_index(root, now, epoch='a'*24):
 
 def test_live_manifest_is_continuous_bounded_and_stale_fail_closed(tmp_path):
     now = time.time(); data = make_index(tmp_path, now); live = Live(tmp_path)
-    snap = live.snapshot(['e330']); assert snap['target'] == now - 6
+    snap = live.snapshot(['e330']); assert snap['target'] == now - 8
     manifest = live.manifest('e330', data['epoch'])
     assert '#EXT-X-ENDLIST' not in manifest
     assert '#EXT-X-DISCONTINUITY-SEQUENCE:2' in manifest
@@ -212,3 +212,17 @@ def test_restart_with_new_clock_origin_cannot_overwrite_published_segment(fragme
     after=two.read(time.time());two.close()
     assert before[0]['init']==after[0]['init']
     assert before[0]['name']!=after[0]['name']
+
+
+def test_preview_target_avoids_gaps_and_requires_shared_camera_coverage(tmp_path):
+    now = time.time(); data = make_index(tmp_path, now); live = Live(tmp_path)
+    rows = data['cameras']['e330']['segments']
+    for i, row in enumerate(rows):
+        row.update(start=now-20+i*9, end=now-18+i*9)
+    atomic(tmp_path / 'index.json', json.dumps(data).encode())
+    snap = live.snapshot(['e330'])
+    assert snap['target'] == now - 9.05  # Seven-second reserve falls in a gap.
+    assert len(snap['ranges']) == 3
+    data['cameras']['other'] = dict(sequence=1, segments=[dict(rows[0],start=now+10,end=now+12)])
+    atomic(tmp_path / 'index.json', json.dumps(data).encode())
+    assert live.snapshot(['e330','other']) is None

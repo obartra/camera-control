@@ -87,7 +87,7 @@ separately from these initial adapter checks.
 Production follow-up: 66 authenticated checks spanning three camera uploads had
 no fragment decode errors. The available fragment edge was a median 1.02 seconds
 behind the server clock, 4.01 seconds at the 95th percentile, and 12.08 seconds
-at the worst sampled rollover. The player reserves another four seconds, so the
+at the worst sampled rollover. The initial player reserved another four seconds, so the
 usual target is about 5–8 seconds before client-network effects; brief rollovers
 can exceed ten seconds. These remain camera-timestamp estimates. Initialization
 plus one fragment fetched on the server in 20–46 ms. Archive indexing advanced,
@@ -107,3 +107,22 @@ The corrected production continuous-reader check ran for 333 seconds, consumed
 It reported no HLS or manifest-publisher errors and did not end early. This was
 a demux/stream-copy continuity test; separate fragment tests verified decoding.
 The uploader remained running with zero restarts and application health was clear.
+
+## Immersive playback and smoother following
+
+Expanded view is app-owned: it fills the browser viewport with the existing camera
+layout, shared back/play/pause/forward controls and a Back to timeline button.
+Escape also exits. No browser fullscreen permission/API is needed, and entering
+or leaving preserves mounted video elements. Mobile browser chrome can remain.
+
+The current preview reserves seven seconds of available footage. The main video's
+media clock drives live UTC; other feeds correct only significant drift. Brief
+ready-state changes no longer pause all media or dim the picture. Waiting messages
+are delayed 1.5 seconds and clear after stable recovery. When tracking latest,
+accumulated lag triggers a coordinated seek to downloaded media with a cooldown.
+Manual rewind keeps the polling playlist and reloads evicted browser-buffer data.
+
+Forward is disabled while tracking latest and within ten seconds of the available
+edge. Navigation clamps to real coverage, not the end of the calendar day. Preview
+coverage appears in cyan, separate from green archived clips; gaps remain explicit.
+The server chooses the buffered target from coverage shared by selected cameras.

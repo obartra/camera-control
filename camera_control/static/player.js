@@ -234,7 +234,7 @@ export class ArchivePlayer {
   setPlaying(value) {
     if (this.live) {
       this.playing = value;
-      if (value) this.time = this.live.target;
+      if (value && this.liveTracking !== false) { this.time = this.live.target; this.liveSeekPending = true; }
       this.lastTick = performance.now();
       this.emit();
       return;
@@ -300,9 +300,9 @@ export class ArchivePlayer {
       const hls = (p.hls = new globalThis.Hls({
         enableWorker: false,
         lowLatencyMode: Boolean(run.live),
-        liveSyncDuration: 4,
-        liveMaxLatencyDuration: 10,
-        maxLiveSyncPlaybackRate: 1.1,
+        liveSyncDuration: 7,
+        liveMaxLatencyDuration: 60,
+        maxLiveSyncPlaybackRate: 1,
         startPosition: position,
         maxBufferLength: this.ids.length > 4 ? 8 : 20,
         maxMaxBufferLength: this.ids.length > 4 ? 12 : 30,
