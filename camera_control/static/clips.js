@@ -1,7 +1,7 @@
 // Authenticated export and motion views; no access to the camera configuration.
 export function initializeClips({ api, getCamera, getTime, getDate, getEnd, selectTime, formatTime }) {
   const $ = (id) => document.getElementById(id);
-  let selectedCamera = null, job = null, poll = null, generation = 0;
+  let selectedCamera = null, jobCamera = null, job = null, poll = null, generation = 0;
   const message = (text) => { $('export-message').textContent = text; };
   const localInput = (stamp, zone) => {
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
@@ -12,6 +12,13 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
   };
   function open(start = getTime()-10, end = Math.min(getTime()+60,getEnd(),Date.now()/1000)) {
     selectedCamera = getCamera();
+    if (job && (arguments.length === 0 || !['ready','failed'].includes(job.state))) {
+      selectedCamera = jobCamera;
+      start = job.start; end = job.end;
+    } else if (job) {
+      job = null;
+      $('export-download').hidden = true;
+    }
     if (!selectedCamera) return;
     $('recordings-dialog').open = false;
     $('export-dialog').open = true;
@@ -43,6 +50,13 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
       if (pending) poll = setTimeout(updateJob,2000);
     } catch (error) {
       if (version !== generation) return;
+      if (error.message === 'export_expired') {
+        job = null;
+        $('export-download').hidden = true;
+        $('create-export').disabled = false;
+        message('This temporary clip expired. Create it again to download.');
+        return;
+      }
       message(`Connection interrupted: ${error.message.replaceAll('_',' ')}. Checking again…`);
       poll = setTimeout(updateJob,10000);
     }
@@ -56,6 +70,7 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
       const result = await api('/api/exports',{method:'POST',body:JSON.stringify({camera:selectedCamera.id,start,end})});
       if (version !== generation) return;
       job = result;
+      jobCamera = selectedCamera;
       clearTimeout(poll);
       await updateJob();
     } catch (error) {
