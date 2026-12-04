@@ -1,0 +1,26 @@
+name: Verify camera archive
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm ci --ignore-scripts
+      - run: npm run build && git diff --exit-code -- camera_control/static/components.js camera_control/static/components.css camera_control/static/hls.light.min.js camera_control/static/icons.js
+      - run: npm test
+      - run: python -m pip install -r requirements.lock
+      - run: python -m pip install -e '.[test]'
+      - run: pytest -q
+      - run: node --check camera_control/static/app.js && node --check camera_control/static/bootstrap.js && node --check camera_control/static/install.js && node --check camera_control/static/sw.js

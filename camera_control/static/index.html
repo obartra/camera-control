@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en" class="wa-dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="dark" />
+    <title>Camera Control — Your home, in view.</title>
+    <meta name="application-name" content="Camera Control" />
+    <meta name="description" content="Your private camera archive. Follow the latest recordings, explore timelines, and play multiple cameras together." />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <link rel="canonical" href="__APP_ORIGIN__/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Camera Control" />
+    <meta property="og:title" content="Camera Control — Your home, in view." />
+    <meta property="og:description" content="Your private camera archive. Follow the latest recordings, explore timelines, and play multiple cameras together." />
+    <meta property="og:url" content="__APP_ORIGIN__/" />
+    <meta property="og:image" content="__APP_ORIGIN__/assets/camera-control-share.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Mint aperture and home lens beside Camera Control — Your home, in view." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Camera Control — Your home, in view." />
+    <meta name="twitter:description" content="Your private camera archive, with synchronized timelines and continuous viewing." />
+    <meta name="twitter:image" content="__APP_ORIGIN__/assets/camera-control-share.jpg" />
+    <meta name="twitter:image:alt" content="Mint aperture and home lens beside Camera Control — Your home, in view." />
+    <meta name="msapplication-TileColor" content="#06080b" />
+    <meta name="msapplication-config" content="/browserconfig.xml" />
+    <meta name="theme-color" content="#0d1117" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="Cameras" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.ico?v=aperture-1" sizes="16x16 32x32 48x48 256x256" />
+    <link rel="icon" type="image/png" href="/assets/aperture-32.png" sizes="32x32" />
+    <link rel="icon" type="image/png" href="/assets/aperture-192.png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/assets/aperture-180.png" sizes="180x180" />
+    <link rel="apple-touch-icon" href="/assets/aperture-167.png" sizes="167x167" />
+    <link rel="apple-touch-icon" href="/assets/aperture-152.png" sizes="152x152" />
+    <link rel="apple-touch-icon" href="/assets/aperture-120.png" sizes="120x120" />
+    <link rel="stylesheet" href="/assets/app.css" />
+    <script type="module" src="/assets/bootstrap.js"></script>
+  </head>
+  <body>
+    <main id="login" class="login-shell">
+      <section class="login-card">
+        <div class="brand-mark" aria-hidden="true"><img src="/assets/aperture-120.png" width="64" height="64" alt="" /></div>
+        <p class="eyebrow">CAMERA CONTROL</p>
+        <h1>Your home, in view.</h1>
+        <p class="muted">One place. Every recorded moment.</p>
+        <a
+          id="google-login"
+          class="login-action"
+          href="/auth/google/start"
+          hidden
+          >Continue with Google</a
+        >
+        <form id="login-form" hidden>
+          <label
+            >Username<input
+              name="username"
+              autocomplete="username"
+              required /></label
+          ><label
+            >Password<input
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required /></label
+          ><button class="login-action" type="submit">Sign in</button>
+        </form>
+        <p id="login-error" role="alert"></p>
+        <button type="button" class="install-link" data-install>
+          Install app
+        </button>
+      </section>
+    </main>
+    <div id="app" role="main" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <wa-button id="rail-toggle" aria-expanded="true">Cameras</wa-button
+          ><span class="brand-mark" aria-hidden="true"><img src="/assets/aperture-48.png" width="24" height="24" alt="" /></span
+          ><strong>Camera Control</strong
+          ><span
+            id="demo"
+            class="demo"
+            title="Generated sample footage · Local preview"
+            hidden
+            >DEMO</span
+          ><span id="demo-banner" class="sr-only" hidden
+            >Generated sample footage · Local preview</span
+          >
+        </div>
+        <wa-button-group id="mode-switch" label="Viewing mode"
+          ><wa-button id="browse-mode" aria-pressed="true">Browse</wa-button
+          ><wa-button id="follow-latest" aria-pressed="false"
+            >Follow latest</wa-button
+          ></wa-button-group
+        >
+        <div class="date-control">
+          <wa-button id="day-back">Previous day</wa-button
+          ><label class="sr-only" for="date">Recording date</label
+          ><input id="date" type="date" /><wa-button id="day-next"
+            >Next day</wa-button
+          ><label class="sr-only" for="time-jump"
+            >Jump to local time (24-hour HH:MM:SS)</label
+          ><input
+            id="time-jump"
+            type="text"
+            inputmode="numeric"
+            maxlength="8"
+            pattern="[0-2][0-9]:[0-5][0-9]:[0-5][0-9]"
+            value="10:00:00"
+            title="Jump to local time · 24-hour HH:MM:SS"
+          /><wa-button id="go-time">Go to time</wa-button
+          ><span id="timezone" class="timezone"></span>
+        </div>
+        <div class="top-actions">
+          <wa-button id="views-button">Saved views</wa-button
+          ><wa-button id="health-button">Archive health</wa-button
+          ><wa-button id="logout">Sign out</wa-button>
+        </div>
+      </header>
+      <main class="workspace">
+        <aside class="camera-sidebar" aria-label="Camera selection">
+          <div class="rail-heading">
+            <span>CAMERAS <span id="camera-count"></span></span
+            ><wa-button id="select-all">Select all cameras</wa-button>
+          </div>
+          <div id="cameras" role="group" aria-label="Select cameras"></div>
+          <div class="rail-footer">
+            <span id="selected-count">1 / 12</span
+            ><wa-button-group label="Camera layout" id="layouts"
+              ><wa-button data-layout="auto" aria-pressed="true">Grid</wa-button
+              ><wa-button data-layout="side" aria-pressed="false"
+                >Split</wa-button
+              ><wa-button data-layout="stack" aria-pressed="false"
+                >Stack</wa-button
+              ><wa-button data-layout="focus" aria-pressed="false"
+                >Focus</wa-button
+              ></wa-button-group
+            >
+          </div>
+        </aside>
+        <section class="recording-area" aria-label="Recording viewer">
+          <div class="stage">
+            <div id="media-grid" class="media-grid" data-layout="auto"></div>
+            <div
+              id="stage-status"
+              class="stage-status"
+              role="status"
+              hidden
+            ></div>
+            <div id="notice" class="notice" role="status" hidden>
+              <span id="notice-text"></span
+              ><wa-button id="jump" hidden>Next recording</wa-button
+              ><wa-button id="dismiss-notice">Dismiss message</wa-button>
+            </div>
+            <div id="preparation" class="preparation" hidden></div>
+          </div>
+          <div class="player-controls">
+            <div class="transport">
+              <wa-button id="previous">Previous recording</wa-button
+              ><wa-button id="back">Back ten seconds</wa-button
+              ><wa-button id="play" class="primary">Play all cameras</wa-button
+              ><wa-button id="forward">Forward ten seconds</wa-button
+              ><wa-button id="next">Next recording</wa-button>
+            </div>
+            <div class="clock-status">
+              <strong id="clip-clock">—</strong
+              ><span id="playback-state" role="status">Paused</span
+              ><span id="playback-hint" class="follow-delay"></span>
+            </div>
+            <div class="play-options">
+              <label class="sr-only" for="speed">Playback speed</label
+              ><select id="speed">
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option></select
+              ><label class="sr-only" for="audio-camera">Audio source</label
+              ><select id="audio-camera" title="Audio source">
+                <option value="muted">Muted</option></select
+              ><wa-button id="volume-button">Shared volume</wa-button
+              ><label class="sr-only" for="quality">Playback quality</label
+              ><select id="quality" title="Playback quality">
+                <option value="original">Original</option>
+                <option value="economy">480p · Low bandwidth</option></select
+              ><a id="download" class="button" aria-disabled="true"
+                >Download original clip</a
+              ><wa-button id="capture-image">Capture image</wa-button
+              ><wa-button id="fullscreen">Expand viewer</wa-button>
+            </div>
+          </div>
+          <div class="timeline-dock">
+            <div class="timeline-heading">
+              <div class="timeline-focus">
+                <span class="focus-dot"></span
+                ><strong id="camera-name">Select a camera</strong
+                ><span id="coverage" class="muted"></span>
+              </div>
+              <div class="timeline-nav">
+                <wa-button id="pan-back">Earlier on timeline</wa-button
+                ><label class="sr-only" for="zoom">Timeline range</label
+                ><select id="zoom">
+                  <option value="300">5 min</option>
+                  <option value="900" selected>15 min</option>
+                  <option value="3600">1 hour</option>
+                  <option value="21600">6 hours</option>
+                  <option value="0">Full day</option></select
+                ><wa-button id="pan-next">Later on timeline</wa-button
+                ><wa-button id="expand-lanes" aria-pressed="false"
+                  >Show individual camera lanes</wa-button
+                ><wa-button id="recordings-button">Recordings</wa-button>
+              </div>
+            </div>
+            <div class="timeline-surface">
+              <canvas id="timeline" height="64" aria-hidden="true"></canvas
+              ><label class="sr-only" for="scrub"
+                >Recording timeline. Arrow keys seek one second; Page Up and
+                Page Down seek one minute.</label
+              ><input
+                id="scrub"
+                type="range"
+                step="1"
+                min="0"
+                max="86400"
+                value="0"
+              /><output id="timeline-tooltip" hidden></output>
+            </div>
+            <div class="legend">
+              <span>Focused</span
+              ><span id="comparison-legend" hidden
+                >Other cameras · coverage density</span
+              ><span class="muted">Hatched = no recording</span
+              ><span id="timeline-position"></span
+              ><button id="storage-summary" type="button" title="Shared camera storage">
+                <span class="storage-icon" aria-hidden="true"></span><span id="storage-summary-value">Storage —</span>
+              </button
+              ><span id="selected-time" class="sr-only"></span>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <wa-dialog id="volume-dialog" label="Shared volume"
+      ><label class="sr-only" for="volume">Shared volume</label
+      ><input
+        id="volume"
+        aria-label="Shared volume"
+        type="range"
+        min="0"
+        max="1"
+        step="0.05"
+        value="0.7"
+      />
+      <p class="muted">
+        Volume applies to the selected audio camera.
+      </p></wa-dialog
+    >
+    <wa-dialog id="views-dialog" label="Saved views"
+      ><p class="muted">
+        Camera groups, layout and quality. Saved in this browser.
+      </p>
+      <label for="presets">Saved view</label
+      ><select id="presets"></select>
+      <div class="dialog-actions">
+        <wa-button id="load-preset" class="primary" disabled
+          >Open view</wa-button
+        >
+        <wa-button id="save-preset">Save current view</wa-button
+        ><wa-button id="delete-preset">Remove selected view</wa-button>
+      </div></wa-dialog
+    >
+    <wa-dialog id="preset-dialog" label="Save view"
+      ><p class="muted">
+        Remember the selected cameras, focused camera, layout and quality. An
+        existing name updates that view.
+      </p>
+      <label for="preset-name">View name</label
+      ><input id="preset-name" maxlength="60" autocomplete="off" /><wa-button
+        id="confirm-preset"
+        slot="footer"
+        class="primary"
+        >Save view</wa-button
+      ></wa-dialog
+    >
+    <wa-dialog id="recordings-dialog" class="drawer" label="Recordings"
+      ><div class="drawer-intro">
+        <span id="clip-count"></span
+        ><wa-button id="refresh">Refresh recordings</wa-button>
+      </div>
+      <wa-button id="export-range">Export time range</wa-button>
+      <details class="motion-section"><summary>Motion events</summary>
+        <p id="event-status" class="muted"></p>
+        <p class="muted">10 seconds before the first alert through 60 seconds after the last. Alerts less than 60 seconds apart form one event. Export to keep clips beyond archive retention.</p>
+        <wa-button id="motion-refresh">Refresh events</wa-button>
+        <div id="event-list"></div>
+      </details>
+      <p class="muted" id="recordings-camera"></p>
+      <div id="clip-list" class="clip-list"></div
+    ></wa-dialog>
+    <wa-dialog id="export-dialog" label="Export clip">
+      <p id="export-camera" class="muted"></p>
+      <div class="export-fields">
+        <label>From<input id="export-start" type="datetime-local" step="1" /></label>
+        <label>To<input id="export-end" type="datetime-local" step="1" /></label>
+      </div>
+      <p class="muted">One MP4 across recording boundaries, up to 720p. Gaps within the range are marked “No recording.” Exporting may slow playback preparation. Original files remain available in Recordings.</p>
+      <p class="muted">Temporary exports expire after one hour; only the two most recent are kept. Download a clip to preserve it.</p>
+      <p id="export-message" role="status"></p>
+      <a id="export-download" class="login-action" hidden>Download MP4</a>
+      <wa-button id="create-export" slot="footer">Create clip</wa-button>
+    </wa-dialog>
+    <wa-dialog id="snapshot-dialog" label="Captured image">
+      <img id="snapshot-preview" alt="Captured recording frame" />
+      <p id="snapshot-detail" class="muted"></p>
+      <p class="muted">On iPhone, tap Share and choose Save Image when offered. Download saves a JPEG to Files.</p>
+      <p id="snapshot-message" role="status"></p>
+      <a id="snapshot-download" class="login-action">Download JPEG</a>
+      <wa-button id="snapshot-share" slot="footer">Share / Save image</wa-button>
+    </wa-dialog>
+    <dialog id="install-dialog" aria-labelledby="install-title">
+      <h2 id="install-title">Install Camera Control</h2>
+      <p>
+        On iPhone or iPad, open this site in Safari, tap Share, then Add to Home
+        Screen. Turn on Open as Web App if offered.
+      </p>
+      <p>
+        On Android or desktop, use your browser’s Install app or Add to Home
+        Screen menu.
+      </p>
+      <p>
+        Internet access is required for recordings. Installing does not enable
+        background playback or notifications.
+      </p>
+      <button id="install-close" class="login-action">Got it</button>
+    </dialog>
+    <wa-dialog id="health-dialog" class="drawer" label="Health & storage"
+      ><div id="health-details"></div>
+      <button type="button" class="install-link" data-install>
+        Install on this device
+      </button>
+      <section class="health-section">
+        <h3>Shared storage</h3>
+        <strong id="storage-value">—</strong
+        ><progress
+          id="storage-meter"
+          max="100"
+          value="0"
+          aria-label="Storage used"
+        ></progress>
+        <p id="storage-detail" class="muted"></p>
+      </section>
+      <section class="health-section">
+        <h3>Monitoring & alerts</h3>
+        <div id="monitoring-details"></div>
+        <wa-button id="subscribe-alerts" hidden>Set up phone alerts</wa-button>
+        <wa-button id="test-alert">Send a test notification</wa-button>
+        <p id="alert-result" role="status"></p>
+      </section>
+      <wa-button id="close-health" slot="footer">Close</wa-button></wa-dialog
+    >
+  </body>
+</html>

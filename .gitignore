@@ -15,3 +15,7 @@ var/
 .DS_Store
 
 var*/
+
+node_modules/
+
+.monitor-state/

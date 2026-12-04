@@ -1,0 +1,27 @@
+[Unit]
+Description=Camera archive web viewer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=camera-control
+Group=camera-control
+WorkingDirectory=/opt/camera-control
+EnvironmentFile=/etc/camera-control/app.env
+ExecStart=/opt/camera-control/.venv/bin/gunicorn --bind 127.0.0.1:8091 --workers 1 --threads 4 --timeout 60 --worker-tmp-dir /dev/shm 'camera_control.web:create_app()'
+Restart=on-failure
+RestartSec=5
+StateDirectory=camera-control
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/camera-control
+MemoryHigh=192M
+MemoryMax=256M
+CPUQuota=60%
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target
