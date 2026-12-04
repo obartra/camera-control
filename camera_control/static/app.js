@@ -439,7 +439,10 @@ function stopEventReview() {
 async function watchMotion(event) {
   stopEventReview(); follower.stop(); pendingLinkedTime = null;
   if (eventWindows([event]).length) startEventReview([event]);
-  else await openLinkedTime(event.start);
+  else {
+    clearPlayer(); pendingLinkedTime = event.start;
+    await openLinkedTime(event.start);
+  }
 }
 function startEventReview(events) {
   const windows = eventWindows(events);
