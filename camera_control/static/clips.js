@@ -103,6 +103,7 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
         save.onclick = () => open(event.start,event.end);
         row.append(watch,state,save); $('event-list').append(row);
         if (event.saved_clip?.state === 'ready') {
+          state.textContent += ` · copy expires by ${new Date(event.saved_clip.expires*1000).toLocaleDateString(undefined,{month:'short',day:'numeric'})}`;
           const download = document.createElement('a'); download.className='button';
           download.href=`/api/events/${event.id}/download`; download.textContent='Download saved clip';
           download.title=`Automatic copy · expires ${new Date(event.saved_clip.expires*1000).toLocaleString()}`;
