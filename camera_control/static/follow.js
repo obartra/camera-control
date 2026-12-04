@@ -68,6 +68,7 @@ export class FollowLatest {
       if (this.player.live) {
         // Hold the final valid frame while the observer reconnects. Archive
         // fallback is available by selecting a date or Low bandwidth quality.
+        this.player.liveRecovering = true;
         this.message('Live preview is reconnecting. The archive is still available.');
         return;
       }

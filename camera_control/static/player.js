@@ -281,10 +281,10 @@ export class ArchivePlayer {
     const fail = () => {
       p.failed = true;
       if (!run.live) this.playing = false;
-      this.overlay(p, "Stream unavailable. Press Play to retry.");
-      this.message(
-        "A stream could not play. Press Play to rebuild playback, or download the original.",
-      );
+      this.overlay(p, run.live ? "Reconnecting to preview…" : "Stream unavailable. Press Play to retry.");
+      if (run.live) this.liveRecovering = true;
+      this.message(run.live ? "Preview connection interrupted. Retrying automatically…" :
+        "A stream could not play. Press Play to rebuild playback, or download the original.");
       this.emit();
     };
     p.video.onerror = fail;

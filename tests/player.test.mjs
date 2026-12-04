@@ -533,3 +533,12 @@ test('live feed stalls hold position and a new edge lets playback recover', () =
   liveModule.tickLive(player,.1);assert.ok(player.time>100);
   player.reset();clearInterval(player.timer);
 });
+test('live preview crosses a real gap instead of waiting forever for absent frames', () => {
+  const {player}=fixture();player.ids=['e330'];player.panes.forEach((p,i)=>p.cid=i?null:'e330');
+  player.attach=()=>{};player.updateLive({epoch:'one',target:103,end:110,cameras:{e330:{url:'/live.m3u8'}}},true);
+  const pane=player.panes[0];pane.hls={latestLevelDetails:{fragments:[{programDateTime:100000,start:0,duration:2},{programDateTime:104000,start:2,duration:6}]},destroy(){}};
+  pane.video.currentTime=2;
+  liveModule.tickLive(player,0);
+  assert.equal(player.time,104);assert.equal(player.waiting,false);
+  player.reset();clearInterval(player.timer);
+});

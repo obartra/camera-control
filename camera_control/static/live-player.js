@@ -14,6 +14,7 @@ export function updateLive(player, snapshot, play, { jump = false } = {}) {
     player.reset({ hold: true });
     player.live = snapshot;
     player.time = snapshot.target;
+    player.waiting = true;
     player.window = { id: null, live: true, received: performance.now(), cameras: {} };
     for (const p of player.panes) {
       if (!p.cid) continue;
@@ -91,6 +92,10 @@ export function tickLive(player, elapsed) {
     }
   }
   player.waiting = waiting;
+  if (!waiting && player.liveRecovering) {
+    player.liveRecovering = false;
+    player.message('');
+  }
   player.edgeWaiting = edge - player.time < .4;
   for (const p of player.panes.filter(p => p.cid)) {
     if (player.playing && !waiting && p.video.paused && !p.playPromise) {
