@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from .db import connect
 
-PRE_ROLL = 10
+PRE_ROLL = 5
 QUIET_WINDOW = 60
 
 

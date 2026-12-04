@@ -1,5 +1,5 @@
 // Authenticated export and motion views; no access to the camera configuration.
-export function initializeClips({ api, getCamera, getTime, getDate, getEnd, selectTime, formatTime }) {
+export function initializeClips({ api, getCamera, getTime, getDate, getEnd, selectTime, formatTime, loadEvents, watchEvent, playEvents }) {
   const $ = (id) => document.getElementById(id);
   let selectedCamera = null, jobCamera = null, job = null, poll = null, generation = 0;
   const message = (text) => { $('export-message').textContent = text; };
@@ -10,7 +10,7 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
     }).formatToParts(new Date(stamp * 1000)).map(p => [p.type,p.value]));
     return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`;
   };
-  function open(start = getTime()-10, end = Math.min(getTime()+60,getEnd(),Date.now()/1000)) {
+  function open(start = getTime()-5, end = Math.min(getTime()+60,getEnd(),Date.now()/1000)) {
     selectedCamera = getCamera();
     if (job && (arguments.length === 0 || !['ready','failed'].includes(job.state))) {
       selectedCamera = jobCamera;
@@ -21,6 +21,7 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
     }
     if (!selectedCamera) return;
     $('recordings-dialog').open = false;
+    $('events-dialog').open = false;
     $('export-dialog').open = true;
     $('export-camera').textContent = `${selectedCamera.name} · ${selectedCamera.timezone}`;
     $('export-start').value = localInput(start, selectedCamera.timezone);
@@ -85,17 +86,21 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
     if (!camera) return;
     $('event-status').textContent = 'Loading motion events…';
     try {
-      const result = await api(`/api/cameras/${camera.id}/events?date=${encodeURIComponent(date)}`);
+      const result = await loadEvents();
+      if (!result) return;
       if (version !== generation || camera.id !== getCamera()?.id || date !== getDate()) return;
-      $('event-status').textContent = result.source === 'none'
-        ? (result.last_received?.kind === 'test' ? 'Email transport test received; awaiting a real camera motion alert. Automatic capture is not yet verified.' : 'Automatic motion alerts are not connected. Reolink push notifications do not reach this archive.')
-        : `Alert source: ${result.source}${result.last_received ? ` · last ${result.last_received.kind} received ${new Date(result.last_received.received_at*1000).toLocaleString()}` : ' · awaiting first message'}. An empty list does not confirm there was no motion.`;
+      $('events-context').textContent = `${camera.name} · ${date} · ${camera.timezone}`;
+      $('event-status').textContent = result.events.length
+        ? `${result.events.length} motion event${result.events.length === 1 ? '' : 's'} · newest first`
+        : result.source === 'none' ? 'Motion alerts are not connected for this camera.' : 'No motion alerts received for this date.';
+      $('play-events').disabled = !result.events.some(e => ['available','available_with_gaps'].includes(e.state));
       $('event-list').replaceChildren();
       for (const event of result.events) {
         const row = document.createElement('div'); row.className = 'event-row';
         const watch = document.createElement('wa-button');
         watch.textContent = `${formatTime(event.first_at)} · ${Math.round(event.end-event.start)} sec`;
-        watch.onclick = () => { $('recordings-dialog').open = false; selectTime(event.start); };
+        watch.setAttribute('aria-label', `View motion at ${formatTime(event.first_at)}`);
+        watch.onclick = () => { $('events-dialog').open = false; watchEvent(event); };
         const state = document.createElement('span'); state.className = 'muted';
         state.textContent = event.state.replaceAll('_',' ');
         const save = document.createElement('wa-button'); save.textContent = 'Export';
@@ -115,9 +120,10 @@ export function initializeClips({ api, getCamera, getTime, getDate, getEnd, sele
     } catch { $('event-status').textContent = 'Could not load events. Try refreshing.'; }
   }
   $('motion-refresh').onclick = refreshEvents;
-  $('recordings-dialog').addEventListener('wa-show',refreshEvents);
+  $('events-dialog').addEventListener('wa-show',refreshEvents);
+  $('play-events').onclick = () => { $('events-dialog').open = false; playEvents(); };
   return { reset() {
-    generation++; clearTimeout(poll); job=null;
+    generation++; clearTimeout(poll); job=null; $('events-dialog').open=false;
     $('export-dialog').open=false; $('export-download').hidden=true;
     $('export-download').removeAttribute('href'); $('create-export').disabled=false;
     $('event-list').replaceChildren();

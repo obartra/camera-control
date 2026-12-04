@@ -30,7 +30,7 @@ def notify_motion(settings, sender=send, now=None):
         # Open pre-roll rather than the newest footage, even if clicked much later.
         link = recording_link(settings, event['camera_id'], event['first_at'] - PRE_ROLL)
         accepted = sender(settings.ntfy_url,
-                          'Motion detected. Open the recording, starting ten seconds before the alert. '
+                          'Motion detected. Open the recording, starting five seconds before the alert. '
                           'Recent footage may still be uploading.', click=link)
         if accepted:
             with connect(settings) as con:

@@ -13,7 +13,7 @@ def test_grouping_deduplicates_and_bridges_out_of_order_alerts(settings):
     events = list_events(settings, "e330", 0, 2000, now=1120)
     assert len(events) == 1
     assert (events[0]["start"], events[0]["end"], events[0]["state"]) == (
-        990,
+        995,
         1160,
         "collecting",
     )
