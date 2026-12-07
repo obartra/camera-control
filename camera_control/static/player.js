@@ -130,6 +130,7 @@ export class ArchivePlayer {
           replace,
           quality: this.quality,
           client: this.clientId,
+          ...(this.windowSeconds ? {seconds:this.windowSeconds} : {}),
         }),
       });
       while (["preparing", "processing"].includes(session.state)) {

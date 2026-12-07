@@ -318,6 +318,19 @@ def create_app(settings=None, store=None):
     def get_status():
         return jsonify(status(settings))
 
+    @app.route('/api/review', methods=['GET', 'POST'])
+    def motion_review():
+        from . import review
+        try:
+            if request.method == 'POST':
+                review.mark(settings, g.username, request.get_json(silent=True))
+                return jsonify(reviewed=True)
+            return jsonify(review.listing(settings, g.username,
+                scope=request.args.get('scope', 'new'), cursor=request.args.get('cursor', ''),
+                summary=request.args.get('summary') == '1'))
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+
     @app.post("/api/health/test-alert")
     def test_alert():
         if not settings.ntfy_url:
@@ -643,6 +656,7 @@ def create_app(settings=None, store=None):
                 body.get("replace", True),
                 body.get("quality", "original"),
                 client=body.get("client", "legacy"),
+                seconds=body.get("seconds", 120),
             )
         except ValueError:
             return jsonify(error="invalid_playback_window"), 400
