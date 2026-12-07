@@ -59,8 +59,8 @@ def status(settings, now=None, infrastructure=False):
         if preview is None:
             issues.append({'id':'live-preview','message':'Near-live preview is unavailable; completed archive uploads remain independent'})
     external = state_get(settings, "external_monitor_seen")
-    if settings.monitor_token and (not external or not now-1800 < external <= now+30):
-        issues.append({"id": "external-monitor", "message": "Independent outage checks have not reported in the last 30 minutes"})
+    if settings.monitor_token and (not external or not now-3600 < external <= now+30):
+        issues.append({"id": "external-monitor", "message": "Independent outage checks have not reported in the last 60 minutes"})
     if os.environ.get('MOTION_SPOOL') or any(c.get('motion_source') == 'email' for c in settings.cameras):
         try:
             spool=Path(os.environ['MOTION_SPOOL'])
@@ -246,33 +246,49 @@ def status(settings, now=None, infrastructure=False):
     }
 
 
+# Delay transient availability alerts, while capacity/certificate warnings stay immediate.
+CONNECTION_ISSUES = {'live-preview','external-monitor','motion-receiver','ftp','monitor'}
+
+
+def notification_grace(key, active):
+    transient = key in CONNECTION_ISSUES or key.startswith(('uploads:', 'index:'))
+    return (300 if active else 120) if transient else 0
+
+
 def notify_changes(settings, report, sender=send):
     now = report["checked_at"]
     current = {i["id"]: i["message"] for i in report["issues"]}
+    pending = state_get(settings, 'notification_debounce') or {}
     with connect(settings) as con:
         old = {r["key"]: dict(r) for r in con.execute("SELECT * FROM alerts")}
-    for key in sorted(current.keys() | old.keys()):
+    for key in sorted(current.keys() | old.keys() | pending.keys()):
         active = key in current
         previous = old.get(key)
         changed = not previous or bool(previous["active"]) != active
-        notified = False if changed else bool(previous["notified"])
-        if not notified and settings.ntfy_url:
-            # Never notify recovery for an initial healthy state.
-            message = current[key] if active else f"Recovered: {key}"
-            notified = sender(settings.ntfy_url, f"Camera archive: {message}")
-            if notified:
-                state_set(settings, "notification_accepted", now)
+        # Migrate the last delivered state, including a recovery still awaiting retry.
+        announced = bool(previous and (bool(previous['active']) == bool(previous['notified'])))
+        item = pending.setdefault(key, {'announced': announced})
+        notified = active == item['announced']
+        if notified:
+            item.pop('since', None)
+            item.pop('active', None)
+        else:
+            if item.get('active') != active or 'since' not in item or now < item['since']:
+                item.update(active=active, since=now)
+            if now-item['since'] >= notification_grace(key,active) and settings.ntfy_url:
+                message = current[key] if active else f"Recovered: {key}"
+                notified = sender(settings.ntfy_url, f"Camera archive: {message}")
+                if notified:
+                    item.clear()
+                    item['announced'] = active
+                    state_set(settings, "notification_accepted", now)
         with connect(settings) as con:
             con.execute(
                 """INSERT INTO alerts VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET
                 active=excluded.active,notified=excluded.notified,changed=excluded.changed""",
-                (
-                    key,
-                    int(active),
-                    int(notified),
-                    now if changed else previous["changed"],
-                ),
+                (key,int(active),int(notified),now if changed else previous["changed"]),
             )
+    state_set(settings,'notification_debounce',pending)
     if settings.heartbeat_url:
         # Liveness independent of camera health; individual issues have separate alerts.
         sender(settings.heartbeat_url)

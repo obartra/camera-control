@@ -18,7 +18,7 @@ Set private `NTFY_URL`, start `camera-control worker --notify`, and retire the o
 
 In **Health & storage → Set up phone alerts**, obtain the private server/topic. Subscribe in the ntfy phone app, allow notifications, then use **Send a test notification**. Only a human confirmation on the phone establishes end-to-end delivery. Treat the topic as a secret; anyone with an unprotected ntfy topic can read or publish to it. Do not send images, credentials, addresses or other sensitive material in alert bodies.
 
-Failure and recovery transitions are deduplicated. Failed deliveries are retried by subsequent worker cycles. Check upload freshness per camera, indexing, cleanup age/capacity, server disk, FTP listener, certificate expiry, receiver heartbeat and the independent checker. Upload silence does not prove that the camera itself is offline.
+Connection and freshness issues must persist for five minutes before a phone alert; recovery must stay healthy for two minutes. Brief interruptions send neither an outage nor a recovery notification. The app still shows current health immediately. Disk, capacity, certificate and other non-connection warnings remain immediate. Motion notifications are unchanged. Failure and recovery transitions are deduplicated. Failed deliveries are retried by subsequent worker cycles. Check upload freshness per camera, indexing, cleanup age/capacity, server disk, FTP listener, certificate expiry, receiver heartbeat and the independent checker. Upload silence does not prove that the camera itself is offline.
 
 ## Independent outage checks
 
@@ -28,9 +28,9 @@ The optional `Independent archive monitor` GitHub workflow runs approximately ev
 - `CAMERA_MONITOR_TOKEN`: a random 256-bit URL-safe secret matching server `MONITOR_TOKEN`.
 - `CAMERA_NTFY_URL`: the private notification destination.
 
-This separate bearer credential exposes only web/background liveness. It cannot authenticate to the archive API, read recordings, or access camera settings. The workflow never runs on pull requests, does not print private responses, retries a failed probe, and sends a notification on failure or recovery. Its cache stores only the previous healthy/unhealthy boolean; cache eviction can cause a repeat alert. Pin action versions and review changes to this workflow before merging.
+This separate bearer credential exposes only web/background liveness. It cannot authenticate to the archive API, read recordings, or access camera settings. The workflow never runs on pull requests, does not print private responses, retries a failed probe, and requires at least two failed scheduled checks spanning ten minutes before sending an outage notification. A successful check sends recovery only for an announced outage. Its cache stores debounce timestamps and the last announced state; cache eviction restarts the grace period and can cause a later repeat alert. Pin action versions and review changes to this workflow before merging.
 
-Run the workflow manually with `send_test=true` and confirm receipt. Simulate transitions in tests instead of stopping a production service. GitHub schedules can be delayed or disabled after repository inactivity; this is best-effort monitoring rather than an uptime SLA. Each authenticated check registers its arrival. The on-server monitor warns if none arrives for 30 minutes. GitHub/ntfy/network failures can still affect delivery.
+Run the workflow manually with `send_test=true` and confirm receipt. Simulate transitions in tests instead of stopping a production service. GitHub schedules can be delayed or disabled after repository inactivity; this is best-effort monitoring rather than an uptime SLA. Each authenticated check registers its arrival. The on-server monitor warns if none arrives for 60 minutes (plus the five-minute notification grace period). GitHub/ntfy/network failures can still affect delivery.
 
 ## Motion notifications and recording links
 
