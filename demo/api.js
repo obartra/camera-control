@@ -13,7 +13,7 @@ export function createDemoApi(data, { storage, base = './' } = {}) {
       camera:camera.id, name:camera.name || camera.id, timezone:camera.timezone || 'UTC',
       signal_id:`sample-${camera.id}-${i}`, event_id:`sample-${camera.id}-${i}`,
       at:run.start+1, start:run.start+.5, end:run.start+3.5,
-      event_start:run.start, event_end:run.end, state:'available', saved_clip:false,
+      preview_url:run.preview_url ? new URL(run.preview_url,base).href : null, event_start:run.start, event_end:run.end, state:'available', saved_clip:false,
     }))).sort((a,b)=>a.at-b.at);
   let sequence = 0;
   const cameras = new Set(data.status.cameras.map(c => c.id));
@@ -30,11 +30,11 @@ export function createDemoApi(data, { storage, base = './' } = {}) {
     if (path === '/api/auth/me') return reply({ username: 'public-demo', demo: true });
     if (path === '/api/status') return reply(data.status);
     if (path === '/api/review') {
-      if (method === 'POST') {
+      if (method === 'POST' || method === 'DELETE') {
         if (!alerts.some(a=>a.camera===body.camera && a.signal_id===body.signal_id)) return reply({error:'invalid_review'},400);
-        reviewed = [...new Set([...reviewed,body.signal_id])];
+        reviewed = method==='DELETE' ? reviewed.filter(id=>id!==body.signal_id) : [...new Set([...reviewed,body.signal_id])];
         try { storage?.setItem(reviewKey,JSON.stringify(reviewed)); } catch {}
-        return reply({reviewed:true});
+        return reply({reviewed:method!=='DELETE'});
       }
       const items=alerts.map(a=>({...a,reviewed:reviewed.includes(a.signal_id)}));
       const new_count=items.filter(a=>!a.reviewed).length;

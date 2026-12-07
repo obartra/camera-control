@@ -312,17 +312,17 @@
       <div id="event-list"></div>
       <details class="event-help"><summary>Clip timing and storage</summary><p class="muted">5 seconds before the first alert and 60 seconds after the last. Alerts less than 60 seconds apart form one event. Saved copies last up to seven days within the shared 1 GB limit. Older saved copies may include 10 seconds before the alert. Download to keep a copy.</p></details>
     </wa-dialog>
-    <wa-dialog id="quick-dialog" label="Quick review">
+    <wa-dialog id="quick-dialog" label="Review alerts">
       <div class="quick-heading"><label for="quick-scope" class="sr-only">Alerts to review</label><select id="quick-scope"><option value="new">Unreviewed</option><option value="all">All alerts</option></select><span>Past 7 days · 3 seconds per trigger</span><wa-button id="quick-refresh">Refresh alerts</wa-button></div>
-      <p id="quick-summary" role="status">Loading alerts…</p>
+      <p id="quick-summary" role="status">Loading alerts…</p><div id="quick-empty" hidden><strong>You’re all caught up</strong><p>New alerts will be here when you return.</p></div>
       <div id="quick-content" hidden>
         <label class="sr-only" for="quick-jump">Jump to alert</label><select id="quick-jump"></select>
         <div id="quick-stage" class="video-wrap"><div class="video-frame"><video id="quick-video" playsinline muted preload="metadata"></video><canvas id="quick-still" class="held-frame" hidden aria-hidden="true"></canvas><div id="quick-overlay" class="placeholder"></div><span id="quick-demo" class="demo" hidden>Generated sample footage</span></div></div>
         <div class="quick-caption"><strong id="quick-time"></strong><span id="quick-progress"></span></div>
-        <div class="quick-controls"><wa-button id="quick-previous">Previous alert</wa-button><wa-button id="quick-play" class="primary">Replay preview</wa-button><wa-button id="quick-next">Next alert</wa-button><span id="quick-state" role="status"></span></div>
+        <div class="quick-controls"><wa-button id="quick-previous">Previous alert</wa-button><wa-button id="quick-play" class="primary">Replay preview</wa-button><wa-button id="quick-next">Next alert</wa-button><wa-button id="quick-dismiss" class="primary">Dismiss &amp; next</wa-button><span id="quick-state" role="status"></span></div>
         <div class="quick-actions"><wa-button id="quick-full">Open full event</wa-button><a id="quick-download" class="button" hidden>Download event</a><wa-button id="quick-save" hidden>Retry saving reviewed status</wa-button></div>
       </div>
-      <p class="muted quick-note">Half a second before the alert, then 2½ seconds after. A preview is marked reviewed when it finishes. Your progress syncs across devices for your account.</p>
+      <div class="quick-exit"><wa-button id="quick-undo" hidden>Undo dismiss</wa-button><wa-button id="quick-browse">Browse recordings</wa-button><wa-button id="quick-latest">Watch latest</wa-button></div><p class="muted quick-note">3 seconds per alert. Dismiss marks it reviewed without watching. Your progress syncs across devices for your account.</p>
     </wa-dialog>
     <wa-dialog id="export-dialog" label="Export clip">
       <p id="export-camera" class="muted"></p>

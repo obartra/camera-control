@@ -33,7 +33,7 @@ def listing(settings, username, scope='new', cursor='', summary=False, now=None)
         if summary:
             return dict(new_count=total, days=DAYS)
         unread = ' AND r.signal_id IS NULL' if scope == 'new' else ''
-        rows = con.execute('''SELECT s.rowid AS key,s.*,e.first_at,e.last_at,r.reviewed_at,
+        rows = con.execute('''SELECT s.rowid AS key,s.*,c.filename,e.first_at,e.last_at,r.reviewed_at,
                            (c.state='ready' AND c.expires>? AND c.first_at=e.first_at AND c.last_at=e.last_at) AS saved '''+base+unread+
                            ' AND (s.at>? OR (s.at=? AND s.rowid>?)) ORDER BY s.at,s.rowid LIMIT ?',
                            [now, *params, after, after, rowid, PAGE_SIZE+1]).fetchall()
@@ -46,7 +46,11 @@ def listing(settings, username, scope='new', cursor='', summary=False, now=None)
             state = 'available'
         except ValueError:
             state = 'unavailable'
-        items.append(dict(camera=row['camera_id'], signal_id=row['signal_id'], at=row['at'],
+        from .review_previews import preview_key, ready_path
+        key = preview_key(row)
+        preview = ready_path(settings,key,now)
+        if preview: state = 'available'
+        items.append(dict(preview_url=f'/api/review/preview/{key}.mp4' if preview else None, camera=row['camera_id'], signal_id=row['signal_id'], at=row['at'],
                           name=camera['name'], timezone=camera['timezone'], start=start, end=end,
                           event_id=row['event_id'], event_start=row['first_at']-PRE_ROLL,
                           event_end=row['last_at']+QUIET_WINDOW, state=state,
@@ -57,7 +61,7 @@ def listing(settings, username, scope='new', cursor='', summary=False, now=None)
                 new_count=total, days=DAYS)
 
 
-def mark(settings, username, body, now=None):
+def mark(settings, username, body, now=None, undo=False):
     now = time.time() if now is None else now
     if not isinstance(body, dict) or not isinstance(body.get('camera'), str) or not isinstance(body.get('signal_id'), str):
         raise ValueError('invalid_review')
@@ -69,6 +73,9 @@ def mark(settings, username, body, now=None):
                              (cid, signal, now-DAYS*86400, now)).fetchone()
         if not exists:
             raise ValueError('review_signal_expired')
+        if undo:
+            con.execute('DELETE FROM motion_reviews WHERE username=? AND camera_id=? AND signal_id=?',(username,cid,signal))
+            return
         con.execute('INSERT INTO motion_reviews VALUES(?,?,?,?) ON CONFLICT(username,camera_id,signal_id) DO NOTHING',
                     (username,cid,signal,now))
         con.execute('DELETE FROM motion_reviews WHERE reviewed_at<?', (now-30*86400,))

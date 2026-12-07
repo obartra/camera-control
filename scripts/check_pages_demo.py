@@ -37,6 +37,8 @@ def check(root, base):
         assert runs
         for run in runs:
             assert (root / run['url']).is_file()
+            assert (root / run['preview_url']).is_file()
+            assert (root / run['preview_url']).stat().st_size < 2_000_000
     for file in payload['downloads'].values():
         assert (root / file).is_file()
     print('Static demo: 12 cameras; asset, playlist and download paths valid; no database, environment or service worker published.')

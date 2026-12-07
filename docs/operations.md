@@ -85,3 +85,9 @@ Waiting or expired recordings remain listed but do not enter the playback queue.
 Viewing, new notification links and newly generated exports use five seconds of
 pre-roll, with sixty seconds after the last alert. Existing saved MP4 copies
 are preserved and may retain the former ten-second pre-roll.
+
+### Quick-review previews
+
+With automatic event clips enabled, the web process also prepares silent three-second H.264 MP4 previews from those local copies: up to 854×480 at 15 fps. It shares the playback conversion lock, uses one FFmpeg thread, and yields to interactive work. No extra B2 requests or cloud objects are created. Previews expire seven days after the alert, use at most 128 MB locally, and have a 2 MB per-file cap. Only the current and next preview are held in browser memory; closing review cancels preloads and releases them. If a preview is missing or not ready, the archive playback path remains available and can take longer.
+
+Review opens by default; timestamp links still open their requested recording. Dismiss marks an alert reviewed without waiting for playback; Undo restores it. Closing review or choosing Browse recordings opens the archive. Watch latest opens the live-delayed view. Review receipts stay private to each account.

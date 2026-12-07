@@ -592,3 +592,19 @@ test('cinema controls hide only when idle, wake on tap, and preserve keyboard ac
   doc.activeElement='control';docListeners.keydown({key:'Tab'});timer();assert.equal(viewer.hidden,false);
   docListeners.keydown({key:'Escape'});assert.equal(viewer.active,false);assert.equal(timer,null);
 });
+
+test('prepared review MP4 uses native playback with the same timestamp clock', async () => {
+  const { player, panes } = fixture();
+  player.configure(['one'],103);
+  const run={type:'mp4',url:'blob:prepared-preview',start:100,end:103,
+    parts:[{start:100,end:103,media_start:0,media_end:3}]};
+  player.window={start:100,end:103,received:performance.now(),cameras:{one:[run]}};
+  player.api=async()=>{throw Error('Prepared review must not request archive processing');};
+  await player.seek(101,true);
+  assert.equal(panes[0].video.src,'blob:prepared-preview');
+  assert.equal(panes[0].video.currentTime,1);
+  assert.equal(panes[0].video.paused,false);
+  assert.equal(panes[0].hls,null);
+  player.setPlaying(false);
+  assert.equal(panes[0].video.paused,true);
+});

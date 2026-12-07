@@ -20,7 +20,7 @@ async function start() {
     return originalFetch(input, options);
   };
   const { boot } = await import('./app.js');
-  await boot({ startAtLatest: false });
+  await boot({ startAtLatest: false, startInReview:false });
   const $ = id => document.getElementById(id);
   const about = () => $('demo-about').showModal();
   $('demo-close').onclick = () => $('demo-about').close();

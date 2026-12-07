@@ -1,9 +1,12 @@
 import { ArchivePlayer } from '/assets/player.js';
+import { ReviewCache } from '/assets/review-cache.js';
 import { setIcon } from '/assets/icons.js';
 
-export function initializeQuickReview({api, onOpen, openEvent, isDemo, clientId}) {
+export function initializeQuickReview({api, onOpen, onClose, openEvent, isDemo, clientId}) {
   const $ = id => document.getElementById(id);
   let items = [], index = -1, cursor = null, player = null, generation = 0, loading = false;
+  const cache = new ReviewCache();
+  let dismissed = null, dismissBusy = false, exitMode = 'browse';
   let finished = false, finishPending = false, summaryVersion = 0;
   const current = () => items[index];
   const stamp = item => new Intl.DateTimeFormat(undefined,{timeZone:item.timezone,
@@ -30,21 +33,28 @@ export function initializeQuickReview({api, onOpen, openEvent, isDemo, clientId}
   }
   function controls() {
     $('quick-previous').disabled = loading || index <= 0;
-    $('quick-next').disabled = loading || (index >= items.length-1 && !cursor);
+    $('quick-next').disabled = loading || !current();
+    $('quick-dismiss').disabled = loading || dismissBusy || !current();
+    setIcon($('quick-next'), 'SkipForward', index >= items.length-1 && !cursor ? 'Finish review' : 'Next alert');
     $('quick-jump').disabled = loading;
     $('quick-play').disabled = !current() || current().state !== 'available';
     $('quick-progress').textContent = `${index+1} / ${items.length}${cursor ? '+' : ''}`;
   }
   async function save(item, version) {
-    if (item.reviewed || item.saving) return;
-    item.saving = true;
+    if (item.reviewed) return true;
+    if (item.saving) return item.saving;
+    const promise = persist(item,version); item.saving = promise; return promise;
+  }
+  async function persist(item,version) {
     try {
       await api('/api/review',{method:'POST',body:JSON.stringify({camera:item.camera,signal_id:item.signal_id})});
       item.reviewed = true;
       refreshSummary();
       if (version === generation) { $('quick-state').textContent = 'Reviewed · next when ready'; $('quick-save').hidden = true; }
+      return true;
     } catch {
-      if (version === generation) { $('quick-state').textContent = 'Preview finished · progress not saved'; $('quick-save').hidden = false; }
+      if (version === generation) { $('quick-state').textContent = 'Could not save your progress. Try again.'; $('quick-save').hidden = false; }
+      return false;
     } finally { item.saving = false; }
   }
   function update({time,playing,waiting,atEnd,preparationText}) {
@@ -78,11 +88,14 @@ export function initializeQuickReview({api, onOpen, openEvent, isDemo, clientId}
     // Reuse the main viewer's tab identity: the server's two-tab allowance still applies.
     // onOpen releases its sessions before a quick-review session is prepared.
   }
-  async function show(next) {
+  async function show(next, play=true) {
     if (loading || !items[next]) return;
     const version = ++generation;
     index = next; finished = finishPending = false;
     const item = current();
+    const ahead=items[index+1];
+    cache.keep([item.preview_url,ahead?.preview_url]);
+    $('quick-empty').hidden=true;
     makePlayer();
     // Reuse a prepared window for replay; otherwise cancel the previous tiny request.
     if (player.ids?.[0] !== item.camera || !player.window || item.start < player.window.start || item.end > player.window.end) player.reset();
@@ -101,7 +114,19 @@ export function initializeQuickReview({api, onOpen, openEvent, isDemo, clientId}
       $('quick-state').textContent = 'Not marked reviewed · refresh to retry';
       return;
     }
-    await player.seek(item.start,true);
+    if (item.preview_url && !player.window) {
+      $('quick-state').textContent='Loading preview…';
+      player.overlay(player.panes[0],'Loading preview…');
+      try {
+        const url=await cache.load(item.preview_url);
+        if(version !== generation)return;
+        player.window={start:item.start,end:item.end,received:performance.now(),cameras:{[item.camera]:[{
+          type:'mp4',url,start:item.start,end:item.end,parts:[{start:item.start,end:item.end,media_start:0,media_end:3}]
+        }]}};
+      } catch { if(version!==generation)return; } // Fall back to the full archive if a proxy expired.
+    }
+    await player.seek(item.start,play);
+    if(version===generation && ahead?.preview_url) cache.load(ahead.preview_url).catch(()=>{});
     if (version !== generation) return;
   }
   async function load(append = false) {
@@ -118,13 +143,14 @@ export function initializeQuickReview({api, onOpen, openEvent, isDemo, clientId}
       $('quick-jump').replaceChildren();
       items.forEach((item,i) => { const option = document.createElement('option'); option.value=String(i); option.textContent=`${item.name} · ${stamp(item)}${item.reviewed ? ' · reviewed' : ''}`; $('quick-jump').append(option); });
       $('quick-content').hidden = !items.length;
+      $('quick-empty').hidden=Boolean(items.length);
     } catch {
       if (version === generation) $('quick-summary').textContent = 'Could not load alerts. Use Refresh to try again.';
     } finally { if (version === generation) { loading = false; controls(); } }
   }
   async function restart() {
     const version = ++generation; loading=false; player?.reset(); items=[]; index=-1; cursor=null; finished=finishPending=false;
-    $('quick-content').hidden=true;
+    $('quick-content').hidden=true; $('quick-empty').hidden=true;
     await load();
     if (version === generation && $('quick-dialog').open && items.length) await show(0);
   }
@@ -132,21 +158,50 @@ export function initializeQuickReview({api, onOpen, openEvent, isDemo, clientId}
     if (loading) return;
     const wanted = index+1, version=generation;
     if (wanted >= items.length && cursor) await load(true);
-    if (version === generation && $('quick-dialog').open) await show(wanted);
+    if (version === generation && $('quick-dialog').open) {
+      if (items[wanted]) await show(wanted);
+      else { player?.reset(); cache.clear(); $('quick-content').hidden=true; $('quick-empty').hidden=false;
+        $('quick-empty').querySelector('strong').textContent=items.some(i=>!i.reviewed) ? 'End of this queue' : 'You’re all caught up';
+        $('quick-summary').textContent='Review complete. Skipped alerts remain in Unreviewed.'; refreshSummary(); }
+    }
   }
   function stop() {
-    generation++; summaryVersion++; loading=false;
+    generation++; summaryVersion++; loading=false; cache.clear();
     if (player) { player.reset(); clearInterval(player.timer); player=null; }
     items=[]; index=-1; cursor=null; finished=finishPending=false;
     $('quick-content').hidden=true; $('quick-jump').replaceChildren();
   }
-  $('quick-review-button').onclick = () => { $('quick-dialog').open=true; };
+  function open() { exitMode='browse'; $('quick-dialog').open=true; }
+  function close(mode='browse') { exitMode=mode; $('quick-dialog').open=false; }
+  $('quick-review-button').onclick = open;
+  $('quick-browse').onclick=()=>close('browse');
+  $('quick-latest').onclick=()=>close('latest');
+  $('quick-dismiss').onclick=async()=>{
+    const item=current(), version=generation; if(!item || dismissBusy)return;
+    dismissBusy=true; controls();
+    const wasReviewed=item.reviewed;
+    const saved=await save(item,version);
+    dismissBusy=false; controls();
+    if(saved && version===generation) {
+      if(!wasReviewed) { dismissed=item; $('quick-undo').hidden=false; }
+      await next();
+    }
+  };
+  $('quick-undo').onclick=async()=>{
+    const item=dismissed; if(!item)return;
+    try {
+      await api('/api/review',{method:'DELETE',body:JSON.stringify({camera:item.camera,signal_id:item.signal_id})});
+      item.reviewed=false; dismissed=null; $('quick-undo').hidden=true;
+      refreshSummary(); const i=items.indexOf(item); if(i>=0)await show(i,false); else await restart();
+    } catch { $('quick-summary').textContent='Could not undo. Try again.'; }
+  };
   $('quick-dialog').addEventListener('wa-show',async () => {
     await onOpen(); if (!$('quick-dialog').open) return; $('quick-demo').hidden=!isDemo(); await restart();
   });
-  $('quick-dialog').addEventListener('wa-hide',stop);
+  $('quick-dialog').addEventListener('wa-hide',()=>{stop(); if(exitMode!=='event' && exitMode!=='reset')onClose?.(exitMode);});
   $('quick-dialog').addEventListener('keydown',e => {
     if (e.composedPath().some(el => ['INPUT','SELECT','TEXTAREA'].includes(el.tagName))) return;
+    if (e.key.toLowerCase()==='d') {e.preventDefault(); $('quick-dismiss').click();}
     if (e.key==='ArrowRight') {e.preventDefault(); next();}
     if (e.key==='ArrowLeft') {e.preventDefault(); show(index-1);}
   });
@@ -158,8 +213,8 @@ export function initializeQuickReview({api, onOpen, openEvent, isDemo, clientId}
     if (finished) show(index);
     else { player.autoplayBlocked=false; player.setPlaying(!player.playing); }
   };
-  $('quick-save').onclick=()=>{ if (finished && current()) save(current(),generation); };
-  $('quick-full').onclick=()=>{ const item=current(); $('quick-dialog').open=false; if (item) openEvent(item); };
+  $('quick-save').onclick=()=>{ if (current()) save(current(),generation); };
+  $('quick-full').onclick=()=>{ const item=current(); close('event'); if (item) openEvent(item); };
   for (const [id,icon,label] of [['quick-previous','SkipBack','Previous alert'],['quick-next','SkipForward','Next alert'],['quick-play','Play','Play preview'],['quick-refresh','RefreshCw','Refresh alerts']]) setIcon($(id),icon,label);
-  return {refreshSummary,reset(){stop();$('quick-dialog').open=false;}};
+  return {open,refreshSummary,reset(){exitMode='reset';stop();dismissed=null;$('quick-undo').hidden=true;$('quick-dialog').open=false;}};
 }
