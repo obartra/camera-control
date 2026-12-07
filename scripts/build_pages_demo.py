@@ -86,8 +86,13 @@ def build(output, base):
                 payload['runs'][cid] = []
                 for run in runs:
                     (media / run['name']).write_text(playlist(run))
+                    preview = run['name'].replace('.m3u8', '-preview.mp4')
+                    subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-threads','1',
+                        '-ss','0.5','-i',str(media/run['name']),'-t','3','-an',
+                        '-vf','scale=640:-2,fps=15','-c:v','libx264','-preset','veryfast',
+                        '-crf','27','-threads','1','-movflags','+faststart',str(media/preview)],check=True)
                     payload['runs'][cid].append({k: run[k] for k in ('start', 'end', 'parts')} |
-                                               {'url': 'media/' + run['name']})
+                                               {'url': 'media/' + run['name'], 'preview_url':'media/'+preview})
         finally:
             playback.close()
         (output / 'demo-data.json').write_text(json.dumps(payload, separators=(',', ':')))

@@ -297,7 +297,10 @@ export class ArchivePlayer {
       this.emit();
     };
     p.video.onerror = fail;
-    if (globalThis.Hls?.isSupported()) {
+    if (run.type === 'mp4') {
+      p.video.src = run.url;
+      p.video.load();
+    } else if (globalThis.Hls?.isSupported()) {
       const hls = (p.hls = new globalThis.Hls({
         enableWorker: false,
         lowLatencyMode: Boolean(run.live),

@@ -64,8 +64,12 @@ def create_app(settings=None, store=None):
     from .event_clips import EventClips
     saved_events = EventClips(settings, exports)
     app.extensions["event_clips"] = saved_events
+    from .review_previews import ReviewPreviews
+    previews = ReviewPreviews(settings, saved_events)
+    app.extensions["review_previews"] = previews
     if os.environ.get("AUTO_EVENT_CLIPS") == "true":
         saved_events.start()
+        previews.start()
 
     @app.get("/monitor/health")
     def external_health():
@@ -318,13 +322,13 @@ def create_app(settings=None, store=None):
     def get_status():
         return jsonify(status(settings))
 
-    @app.route('/api/review', methods=['GET', 'POST'])
+    @app.route('/api/review', methods=['GET', 'POST', 'DELETE'])
     def motion_review():
         from . import review
         try:
-            if request.method == 'POST':
-                review.mark(settings, g.username, request.get_json(silent=True))
-                return jsonify(reviewed=True)
+            if request.method in {'POST','DELETE'}:
+                review.mark(settings, g.username, request.get_json(silent=True), undo=request.method=='DELETE')
+                return jsonify(reviewed=request.method != 'DELETE')
             return jsonify(review.listing(settings, g.username,
                 scope=request.args.get('scope', 'new'), cursor=request.args.get('cursor', ''),
                 summary=request.args.get('summary') == '1'))
@@ -432,6 +436,16 @@ def create_app(settings=None, store=None):
     @app.route("/api/events/<int:event_id>/download", methods=["GET", "HEAD"])
     def event_download(event_id):
         return download_clip(saved_events.open(event_id), f'camera-event-{event_id}.mp4')
+
+    @app.route('/api/review/preview/<key>.mp4', methods=['GET','HEAD'])
+    def review_preview(key):
+        from .review_previews import ready_path
+        path = ready_path(settings,key)
+        try: stream = path.open('rb') if path else None
+        except FileNotFoundError: stream = None
+        response = download_clip(stream,'preview.mp4')
+        if isinstance(response, Response): response.headers.pop('Content-Disposition',None)
+        return response
 
     @app.get("/api/cameras/<cid>/days")
     def days(cid):

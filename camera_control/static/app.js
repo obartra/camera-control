@@ -144,7 +144,8 @@ $("logout").onclick = async () => {
     notice("Could not sign out. Please try again.");
   }
 };
-export async function boot({ startAtLatest = true } = {}) {
+let archiveInitialized = false;
+export async function boot({ startAtLatest = true, startInReview = true } = {}) {
   const me = await api("/api/auth/me");
   $("login").hidden = true;
   $("app").hidden = false;
@@ -163,7 +164,9 @@ export async function boot({ startAtLatest = true } = {}) {
   await refreshStatus();
   const target = parseRecordingLink(location.hash);
   const validTarget = target && cameras.some(c => c.id === target.camera);
-  await selectCamera(validTarget ? target.camera : cameras[0]?.id,
+  archiveInitialized = false;
+  if (startInReview && !target) quickReview.open();
+  else await selectCamera(validTarget ? target.camera : cameras[0]?.id,
     { latest: target ? false : startAtLatest, at: validTarget ? target.at : null });
   if (target && !validTarget) notice("The camera in this recording link is not available.");
   renderPresets();
@@ -174,7 +177,7 @@ export async function boot({ startAtLatest = true } = {}) {
       await refreshStatus();
       quickReview.refreshSummary();
       if (follower.enabled) { await follower.poll(); await loadMotionEvents(); }
-      else await refreshTimeline();
+      else if(archiveInitialized) await refreshTimeline();
     } catch {}
   }, 60000);
 }
@@ -267,6 +270,7 @@ function showFailure() {
   );
 }
 async function selectCamera(id, { latest = true, at = null } = {}) {
+  archiveInitialized = true;
   stopEventReview();
   clearEvents();
   follower.stop();
@@ -1170,6 +1174,9 @@ const quickReview = initializeQuickReview({api, clientId:player.clientId,
   onOpen:async()=>{
     await viewerFullscreen.close();
     stopEventReview(); follower.stop(); player.reset({hold:true});
+  },
+  onClose:mode=>{
+    if(mode==='latest' || !archiveInitialized) selectCamera(camera?.id || cameras[0]?.id,{latest:mode==='latest'}).catch(showFailure);
   },
   openEvent:item=>changeSelection(async()=>{
     await selectCamera(item.camera,{latest:false,at:item.event_start});
