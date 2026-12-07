@@ -21,6 +21,7 @@ Browse recordings on a timeline, play up to twelve cameras in sync, and download
 - **Follow latest:** keep playing as recordings arrive. An optional [near-live observer](docs/near-live.md) can play incoming video before the upload finishes.
 - **Clips and snapshots:** export a time range as one MP4, download original recordings, or capture and share a JPEG.
 - **Motion events:** turn camera email alerts into timeline markers and clips with five seconds before the first alert and sixty seconds after the last.
+- **Quick review:** scan individual motion alerts in three-second previews, then open the full event when needed. Unreviewed alerts from the past seven days sync per account across devices.
 - **Phone and desktop:** install on your home screen or use the browser. Expanded viewing fills the window and hides controls while you watch.
 - **Storage and alerts:** view shared storage usage and upload status, with optional ntfy notifications and an external outage monitor.
 
@@ -28,7 +29,7 @@ Browse recordings on a timeline, play up to twelve cameras in sync, and download
 
 **[Open the browser demo →](https://obartra.github.io/camera-control/)**
 
-No account or setup required. Try the timeline, camera layouts, playback controls and snapshots with generated sample footage. Saved views stay in your browser. The demo has no live cameras, server-side clip exports or real alerts.
+No account or setup required. Try the timeline, camera layouts, playback controls and snapshots with generated sample footage. Saved views and sample-alert review progress stay in your browser. The demo has no live cameras, server-side clip exports or real alerts.
 
 ## Run locally
 

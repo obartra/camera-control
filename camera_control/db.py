@@ -39,6 +39,10 @@ CREATE TABLE IF NOT EXISTS motion_notifications(
  camera_id TEXT NOT NULL, at REAL NOT NULL, accepted REAL NOT NULL,
  PRIMARY KEY(camera_id,at)
 );
+CREATE TABLE IF NOT EXISTS motion_reviews(
+ username TEXT NOT NULL, camera_id TEXT NOT NULL, signal_id TEXT NOT NULL,
+ reviewed_at REAL NOT NULL, PRIMARY KEY(username,camera_id,signal_id)
+);
 CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS saved_views(
  username TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL,

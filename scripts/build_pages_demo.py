@@ -120,6 +120,7 @@ def build(output, base):
     <link rel="stylesheet" href="''' + base + '''assets/demo.css">
     <script src="''' + base + '''assets/hls.light.min.js"></script>''')
     html = html.replace('Camera groups, layout and quality. Synced across devices for your account.', 'Camera groups, layout and quality. Saved in this browser for the demo.')
+    html = html.replace('Your progress syncs across devices for your account.', 'Sample review progress stays in this browser.')
     html = html.replace('</body>', '''<dialog id="demo-about" aria-labelledby="demo-title">
       <h2 id="demo-title">Try Camera Control</h2>
       <p>This demo plays generated footage from twelve sample cameras. Choose cameras,

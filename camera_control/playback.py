@@ -115,7 +115,7 @@ class Playback:
         self.worker = None
         self.closed = False
 
-    def create(self, camera_ids, start, replace=True, quality="original", client="legacy"):
+    def create(self, camera_ids, start, replace=True, quality="original", client="legacy", seconds=WINDOW):
         allowed = {c["id"] for c in self.settings.cameras}
         if (
             not isinstance(camera_ids, list)
@@ -132,6 +132,7 @@ class Playback:
             or not isinstance(client, str)
             or not 1 <= len(client) <= 80
             or not all(c.isascii() and (c.isalnum() or c in "-_") for c in client)
+            or type(seconds) is not int or not 3 <= seconds <= WINDOW
         ):
             raise ValueError("invalid_playback_window")
         if not shutil.which("ffmpeg"):
@@ -156,7 +157,7 @@ class Playback:
             session = dict(
                 id=sid,
                 start=start,
-                end=min(start + (30 if len(camera_ids) > 2 else WINDOW), time.time()),
+                end=min(start + min(seconds,30 if len(camera_ids) > 2 else WINDOW), time.time()),
                 cameras=camera_ids,
                 quality=quality,
                 client=client,

@@ -38,3 +38,16 @@ test('unsupported server actions and unknown cameras fail explicitly', async () 
     assert.equal((await api(endpoint,{method:'POST'})).status,409);
   assert.equal((await api('/api/playback', {method:'POST', body:JSON.stringify({cameras:['private'],start:110})})).status,400);
 });
+test('demo quick review persists receipts and limits preview windows', async () => {
+  const values = new Map(), storage = {getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+  const demo=createDemoApi(data,{storage,base:'https://demo.invalid/'});
+  const alerts=await (await demo('/api/review')).json();
+  assert.equal(alerts.new_count,2);
+  assert.equal(alerts.items[0].end-alerts.items[0].start,3);
+  await demo('/api/review',{method:'POST',body:JSON.stringify({camera:'a',signal_id:alerts.items[0].signal_id})});
+  const reload=createDemoApi(data,{storage});
+  assert.equal((await (await reload('/api/review?summary=1')).json()).new_count,1);
+  assert.equal((await (await reload('/api/review?scope=all')).json()).items.length,2);
+  const window=await (await demo('/api/playback',{method:'POST',body:JSON.stringify({cameras:['a'],start:101,seconds:3})})).json();
+  assert.equal(window.end-window.start,3);
+});

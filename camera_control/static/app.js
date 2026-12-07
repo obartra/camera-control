@@ -10,6 +10,7 @@ import {
 } from "/assets/view-model.js";
 import { FollowLatest } from "/assets/follow.js";
 import { initializeClips } from "/assets/clips.js";
+import { initializeQuickReview } from "/assets/quick-review.js";
 import { ViewerFullscreen } from "/assets/viewport.js";
 import { parseRecordingLink } from "/assets/recording-link.js";
 import { eventWindows, reviewStep, markerGroups } from "/assets/event-review.js";
@@ -113,6 +114,7 @@ async function api(path, options = {}) {
   return body;
 }
 function signOutUI() {
+  quickReview.reset();
   stopEventReview();
   clipTools.reset();
   captureGeneration++;
@@ -165,10 +167,12 @@ export async function boot({ startAtLatest = true } = {}) {
     { latest: target ? false : startAtLatest, at: validTarget ? target.at : null });
   if (target && !validTarget) notice("The camera in this recording link is not available.");
   renderPresets();
+  quickReview.refreshSummary();
   clearInterval(refreshTimer);
   refreshTimer = setInterval(async () => {
     try {
       await refreshStatus();
+      quickReview.refreshSummary();
       if (follower.enabled) { await follower.poll(); await loadMotionEvents(); }
       else await refreshTimeline();
     } catch {}
@@ -1160,6 +1164,20 @@ setIcon($("motion-refresh"), "RefreshCw", "Refresh events");
 const clipTools = initializeClips({ api, getCamera: () => camera, getTime: () => selection, getDate: () => $("date").value, getEnd: () => Math.max(0,...(data?.clips || []).map(c => c.end)), selectTime, formatTime,
   loadEvents: loadMotionEvents, watchEvent: (event) => watchMotion(event),
   playEvents: () => startEventReview(eventResult?.events || []),
+});
+const quickReview = initializeQuickReview({api, clientId:player.clientId,
+  isDemo:()=>!$("demo").hidden,
+  onOpen:async()=>{
+    await viewerFullscreen.close();
+    stopEventReview(); follower.stop(); player.reset({hold:true});
+  },
+  openEvent:item=>changeSelection(async()=>{
+    await selectCamera(item.camera,{latest:false,at:item.event_start});
+    const result=await loadMotionEvents();
+    const event=result?.events.find(e=>e.id===item.event_id);
+    if(event) await watchMotion(event);
+    else notice('The full event is no longer available.');
+  }).catch(showFailure),
 });
 let capturedImage = null, captureGeneration = 0;
 $("capture-image").onclick = async () => {
