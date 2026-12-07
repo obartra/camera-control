@@ -26,11 +26,23 @@ def test_independent_monitor_retries_and_notifies_only_transitions():
     assert monitor.check('https://example.invalid','token',lambda *a,**k: b'{"ok":true,"background_ok":true}')
     assert not monitor.check('https://example.invalid','token',lambda *a,**k: b'{"ok":true}')
     assert not monitor.check('https://example.invalid','token',lambda *a,**k: b'not-json')
-    assert monitor.transition(True,None) is None
-    assert monitor.transition(False,None)
-    assert monitor.transition(False,False) is None
-    assert monitor.transition(True,False)
-    assert monitor.transition(True,True) is None
+    message,state=monitor.transition(True,None,1000)
+    assert message is None
+    message,state=monitor.transition(False,state,1100)
+    assert message is None
+    message,brief=monitor.transition(True,state,1200)
+    assert message is None  # No phantom recovery.
+    message,state=monitor.transition(False,state,1699)
+    assert message is None
+    message,state=monitor.transition(False,state,1700)
+    assert message and state['alerted'] is True
+    assert monitor.transition(False,state,1800)[0] is None
+    message,state=monitor.transition(True,state,1900)
+    assert 'recovered' in message and state['alerted'] is False
+    assert monitor.transition(True,state,2000)[0] is None
+    # Old cached outage state still produces one recovery after migration.
+    assert monitor.transition(True,{'healthy':False},2000)[0]
+    assert monitor.transition(False,None,2000)[0] is None
 
 
 def test_stopped_external_checker_becomes_visible(settings, archive):
@@ -38,4 +50,4 @@ def test_stopped_external_checker_becomes_visible(settings, archive):
     assert 'external-monitor' in {i['id'] for i in status(settings,10000)['issues']}
     state_set(settings,'external_monitor_seen',9990)
     assert 'external-monitor' not in {i['id'] for i in status(settings,10000)['issues']}
-    assert 'external-monitor' in {i['id'] for i in status(settings,12000)['issues']}
+    assert 'external-monitor' in {i['id'] for i in status(settings,14000)['issues']}
