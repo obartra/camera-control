@@ -17,13 +17,14 @@ export function initializeQuickReview({api, onOpen, openEvent, isDemo, clientId}
     }
   }
   reviewButton();
+  const summaryText = (count,days) => `${count} unreviewed ${isDemo() ? 'sample ' : ''}alert${count===1 ? '' : 's'}${isDemo() ? '' : ` in the past ${days} days`} · oldest first`;
   async function refreshSummary() {
     const version = ++summaryVersion;
     try {
       const report = await api('/api/review?summary=1');
       if (version !== summaryVersion) return;
       reviewButton(report.new_count);
-      if ($('quick-dialog').open && items.length) $('quick-summary').textContent = `${report.new_count} unreviewed alerts in the past ${report.days} days · oldest first`;
+      if ($('quick-dialog').open && items.length) $('quick-summary').textContent = summaryText(report.new_count,report.days);
       items.forEach((item,i)=>{ if ($('quick-jump').options[i]) $('quick-jump').options[i].textContent=`${item.name} · ${stamp(item)}${item.reviewed ? ' · reviewed' : ''}`; });
     } catch { if (version === summaryVersion) reviewButton(); }
   }
@@ -113,7 +114,7 @@ export function initializeQuickReview({api, onOpen, openEvent, isDemo, clientId}
       const result = await api(`/api/review?scope=${$('quick-scope').value}${append && cursor ? '&cursor='+encodeURIComponent(cursor) : ''}`);
       if (version !== generation || !$('quick-dialog').open) return;
       items = append ? [...items,...result.items] : result.items; cursor = result.next_cursor;
-      $('quick-summary').textContent = items.length ? `${result.new_count} unreviewed alerts in the past ${result.days} days · oldest first` : $('quick-scope').value === 'new' ? 'You’re caught up. No unreviewed alerts in the past seven days.' : 'No motion alerts received in the past seven days.';
+      $('quick-summary').textContent = items.length ? summaryText(result.new_count,result.days) : $('quick-scope').value === 'new' ? 'You’re caught up. No unreviewed alerts in the past seven days.' : 'No motion alerts received in the past seven days.';
       $('quick-jump').replaceChildren();
       items.forEach((item,i) => { const option = document.createElement('option'); option.value=String(i); option.textContent=`${item.name} · ${stamp(item)}${item.reviewed ? ' · reviewed' : ''}`; $('quick-jump').append(option); });
       $('quick-content').hidden = !items.length;

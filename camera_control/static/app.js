@@ -1166,7 +1166,7 @@ const clipTools = initializeClips({ api, getCamera: () => camera, getTime: () =>
   playEvents: () => startEventReview(eventResult?.events || []),
 });
 const quickReview = initializeQuickReview({api, clientId:player.clientId,
-  isDemo:()=>!$("demo").hidden,
+  isDemo:()=>!$("demo-banner").hidden,
   onOpen:async()=>{
     await viewerFullscreen.close();
     stopEventReview(); follower.stop(); player.reset({hold:true});
