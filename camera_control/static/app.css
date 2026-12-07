@@ -1580,3 +1580,8 @@ body {
   #quick-review-button::part(button) { width:36px; padding:0; }
   .quick-heading > span { flex:1; min-width:120px; }
 }
+#mode-switch::part(base) { flex-wrap:nowrap; }
+#mode-switch { min-width:max-content; }
+@media (max-width:760px) {
+  #mode-switch wa-button::part(button) { padding-inline:5px; }
+}
